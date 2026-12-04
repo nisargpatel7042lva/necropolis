@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useConnect, useDisconnect, useWallets, type UiWallet, type UiWalletAccount } from '@wallet-standard/react';
-import { useSignAndSendTransaction } from '@solana/react';
-import { getBase58Decoder, getBase64Encoder } from '@solana/kit';
+import { useSignTransaction } from '@solana/react';
+import { getBase64Decoder, getBase64Encoder } from '@solana/kit';
 
 // Pays respects through our own Solana Actions API, so the site works as its
-// own blink client: POST the action, sign and send in the user's wallet, then
-// call the action's callback. Same endpoints any blink client would use.
+// own blink client: POST the action, have the wallet sign it, send it to our
+// cluster from the server and wait for confirmation, then call the action's
+// callback. The wallet only signs, so its network setting can't misroute it.
 
 const CLUSTER = process.env.NEXT_PUBLIC_SOLANA_CLUSTER === 'mainnet-beta' ? 'mainnet-beta' : 'devnet';
 const CHAIN = CLUSTER === 'mainnet-beta' ? 'solana:mainnet' : 'solana:devnet';
 const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}${CLUSTER === 'devnet' ? '?cluster=devnet' : ''}`;
 
 const canPay = (w: UiWallet) =>
-  w.features.includes('standard:connect') && w.features.includes('solana:signAndSendTransaction');
+  w.features.includes('standard:connect') && w.features.includes('solana:signTransaction');
 
 function WalletChoice({ wallet, onAccount }: { wallet: UiWallet; onAccount: (a: UiWalletAccount, w: UiWallet) => void }) {
   const [connecting, connect] = useConnect(wallet);
@@ -56,7 +57,7 @@ type Stage = 'idle' | 'building' | 'signing' | 'confirming' | 'done' | 'error';
 function PayButton({ account, mint, symbol, onPaid }: {
   account: UiWalletAccount; mint: string; symbol: string; onPaid: (sig: string, message: string) => void;
 }) {
-  const signAndSend = useSignAndSendTransaction(account, CHAIN);
+  const sign = useSignTransaction(account, CHAIN);
   const [stage, setStage] = useState<Stage>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -71,10 +72,17 @@ function PayButton({ account, mint, symbol, onPaid }: {
       if (!r.ok || !action.transaction) throw new Error(action.message ?? `HTTP ${r.status}`);
 
       setStage('signing');
-      const { signature } = await signAndSend({ transaction: new Uint8Array(getBase64Encoder().encode(action.transaction)) });
-      const sig = getBase58Decoder().decode(signature);
+      const { signedTransaction } = await sign({ transaction: new Uint8Array(getBase64Encoder().encode(action.transaction)) });
 
       setStage('confirming');
+      const sent = await fetch('/api/send', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ transaction: getBase64Decoder().decode(signedTransaction) }),
+      });
+      const result = await sent.json();
+      if (!sent.ok || !result.signature) throw new Error(result.error ?? `HTTP ${sent.status}`);
+      const sig: string = result.signature;
+
       const next = await fetch(action.links.next.href, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account: account.address, signature: sig }),
       }).then((x) => x.json()).catch(() => null);
@@ -154,7 +162,7 @@ export default function PayRespects({ mint, symbol }: { mint: string; symbol: st
       </div>
       <p className="mt-1 text-sm text-zinc-400">
         Leave an F for {symbol} on Solana. It costs only the network fee, and anyone can count the respects on the chain.
-        {CLUSTER === 'devnet' && ' Running on devnet: switch your wallet to devnet first.'}
+        {CLUSTER === 'devnet' && ' This runs on Solana devnet, so your wallet needs a little devnet SOL for the fee (free at faucet.solana.com).'}
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -162,7 +170,9 @@ export default function PayRespects({ mint, symbol }: { mint: string; symbol: st
           <>
             <PayButton account={picked.account} mint={mint} symbol={symbol} onPaid={onPaid} />
             <span className="ml-2 font-mono text-xs text-zinc-500">{picked.account.address.slice(0, 4)}…{picked.account.address.slice(-4)}</span>
-            <Disconnect wallet={picked.wallet} onDone={() => setPicked(null)} />
+            {picked.wallet.features.includes('standard:disconnect')
+              ? <Disconnect wallet={picked.wallet} onDone={() => setPicked(null)} />
+              : <button className="text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setPicked(null)}>Disconnect</button>}
           </>
         ) : wallets.length ? (
           <>

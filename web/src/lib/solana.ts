@@ -9,12 +9,17 @@ import {
   createTransactionMessage,
   getAddressEncoder,
   getBase64EncodedWireTransaction,
+  getBase64Encoder,
+  getCompiledTransactionMessageDecoder,
+  getSignatureFromTransaction,
+  getTransactionDecoder,
   getProgramDerivedAddress,
   getUtf8Encoder,
   pipe,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   type Address,
+  type Base64EncodedWireTransaction,
   type Instruction,
 } from '@solana/kit';
 import { getTransferSolInstruction } from '@solana-program/system';
@@ -75,6 +80,51 @@ export async function countRespects(mint: string): Promise<number> {
   const grave = await graveAddress(mint);
   const sigs = await rpc.getSignaturesForAddress(grave, { limit: 1000, commitment: 'confirmed' }).send();
   return sigs.filter((s) => s.err === null).length;
+}
+
+// True if a wire transaction is one of ours: it calls the memo program and carries the hall tag.
+// Used so /api/send relays respects transactions only, not arbitrary ones.
+export async function isRespectsTx(wireBase64: string): Promise<boolean> {
+  try {
+    const tx = getTransactionDecoder().decode(getBase64Encoder().encode(wireBase64));
+    const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+    const keys = msg.staticAccounts.map(String);
+    return keys.includes(String(MEMO_PROGRAM)) && keys.includes(String(await hallAddress()));
+  } catch {
+    return false;
+  }
+}
+
+// Sends a signed transaction to our cluster and waits for confirmation.
+// Returns the signature, or throws with a message a person can act on.
+export async function sendAndConfirm(wireBase64: string, timeoutMs = 30_000): Promise<string> {
+  const tx = getTransactionDecoder().decode(getBase64Encoder().encode(wireBase64));
+  const sig = getSignatureFromTransaction(tx);
+  try {
+    await rpc.sendTransaction(wireBase64 as Base64EncodedWireTransaction, { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+  } catch (e) {
+    throw new Error(explainSendError(e));
+  }
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const { value } = await rpc.getSignatureStatuses([sig]).send();
+    const st = value[0];
+    if (st?.err) throw new Error(`The transaction failed onchain: ${JSON.stringify(st.err)}`);
+    if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') return sig;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error('The network did not confirm the transaction in time. It may still land; check the explorer in a minute.');
+}
+
+function explainSendError(e: unknown): string {
+  // Kit's SolanaError puts the RPC's real reason in `cause` and program logs in `context.logs`.
+  const err = e as { message?: string; cause?: { message?: string }; context?: { logs?: string[] } };
+  const text = [err?.message, err?.cause?.message, ...(err?.context?.logs ?? [])].filter(Boolean).join(' | ');
+  if (/prior credit|AccountNotFound|InsufficientFundsForFee|insufficient funds|may not be used to pay transaction fees/i.test(text)) {
+    return `Your wallet has no ${CLUSTER} SOL to pay the network fee. Get some from faucet.solana.com, then try again.`;
+  }
+  if (/Blockhash not found|BlockhashNotFound/i.test(text)) return 'The transaction expired before it was sent. Please try again.';
+  return `The network rejected the transaction: ${err?.cause?.message ?? err?.message ?? "unknown error"}`;
 }
 
 export function explorerTx(sig: string) {
