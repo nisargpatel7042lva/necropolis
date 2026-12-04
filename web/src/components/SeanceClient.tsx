@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { usd } from '@/lib/epitaph';
+import PayRespects from './PayRespects';
 import { CAUSE_COLOR, CAUSE_LABEL, type Cause } from '@/lib/types';
 
 interface Neighbour {
@@ -65,7 +66,6 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
     if (initialMint) run(initialMint);
   }, [initialMint]);
 
-  const blink = res ? `https://dial.to/?action=solana-action:${encodeURIComponent(`${typeof window === 'undefined' ? '' : window.location.origin}/api/actions/grave/${res.subject.mint}`)}&cluster=devnet` : null;
 
   const v = verdict(res?.ghost_score ?? null);
 
@@ -144,12 +144,7 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
                 ))}
               </ul>
             </div>
-            {blink && (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4 text-sm">
-                <span className="text-zinc-300">Pay respects onchain, or share this séance as a Solana Blink.</span>
-                <a href={blink} target="_blank" rel="noreferrer" className="ml-auto rounded-md border border-emerald-400/40 bg-emerald-400/10 px-3 py-1.5 text-emerald-200 hover:bg-emerald-400/20">Open the Blink</a>
-              </div>
-            )}
+            <PayRespects key={res.subject.mint} mint={res.subject.mint} symbol={res.subject.symbol} />
             <p className="text-xs text-zinc-500">
               This is what happened to similar tokens, not a prediction or financial advice.{' '}
               Data from <a href="https://www.coingecko.com/en/api" className="underline" target="_blank" rel="noreferrer">CoinGecko API</a>.

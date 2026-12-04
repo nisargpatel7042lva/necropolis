@@ -73,7 +73,7 @@ export async function buildRespectsTx(account: string, mint: string, symbol: str
 // Counts successful respects transactions that tagged this token's grave.
 export async function countRespects(mint: string): Promise<number> {
   const grave = await graveAddress(mint);
-  const sigs = await rpc.getSignaturesForAddress(grave, { limit: 1000 }).send();
+  const sigs = await rpc.getSignaturesForAddress(grave, { limit: 1000, commitment: 'confirmed' }).send();
   return sigs.filter((s) => s.err === null).length;
 }
 
