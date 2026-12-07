@@ -23,6 +23,8 @@ const CALLS_PER_MIN = KEY ? 30 : 6;
 const NEW_POOL_PAGES = KEY ? 5 : 3;
 const POLL_MS = 60_000;
 // Revisit offsets after pool creation.
+const LATE = new Set(['24h', '72h', '7d']);
+const INFO_MAX_AGE = 2 * 3600e3;
 const CHECKPOINTS = [
   ['1h', 3600e3], ['6h', 6 * 3600e3], ['24h', 24 * 3600e3], ['72h', 72 * 3600e3], ['7d', 7 * 24 * 3600e3],
 ];
@@ -31,7 +33,7 @@ const STATE_FILE = path.join(DATA, 'state.json');
 const state = fs.existsSync(STATE_FILE)
   ? JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'))
   : { seen: {}, due: [], infoQueue: [] };
-// seen: poolAddr -> createdAtMs ; due: [{pool, label, at}] ; infoQueue: [tokenAddr]
+// seen: poolAddr -> createdAtMs ; due: [{pool, label, at}] ; infoQueue: [{token, at}]
 const saveState = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state));
 const append = (file, obj) => fs.appendFileSync(path.join(DATA, file), JSON.stringify(obj) + '\n');
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -80,10 +82,10 @@ async function pollBirths() {
   for (let page = 1; page <= NEW_POOL_PAGES; page++) {
     const d = await api(`/networks/solana/new_pools?page=${page}`);
     if (!d?.data?.length) break;
-    let pageFresh = 0;
+    let caughtUp = false;
     for (const p of d.data) {
       const a = p.attributes;
-      if (state.seen[a.address]) continue;
+      if (state.seen[a.address]) { caughtUp = true; continue; }
       const created = Date.parse(a.pool_created_at);
       state.seen[a.address] = created;
       const token = p.relationships.base_token.data.id.replace(/^solana_/, '');
@@ -93,9 +95,9 @@ async function pollBirths() {
         dex: p.relationships.dex.data.id, ...snap(p),
       });
       for (const [label, off] of CHECKPOINTS) state.due.push({ pool: a.address, label, at: created + off });
-      fresh++; pageFresh++;
+      fresh++;
     }
-    if (pageFresh === 0) break; // caught up, no need for deeper pages
+    if (caughtUp) break; // this page reached pools we already have; deeper pages are all old
   }
   if (fresh) log(`+${fresh} births (total ${Object.keys(state.seen).length})`);
 }
@@ -107,15 +109,24 @@ async function runChecks() {
   state.due = state.due.filter((j) => j.at > now);
   for (let i = 0; i < ready.length; i += 30) {
     const batch = ready.slice(i, i + 30);
+    const gone = new Set();
     const addrs = [...new Set(batch.map((j) => j.pool))];
     const d = await api(`/networks/solana/pools/multi/${addrs.join(',')}`);
     const got = new Map((d?.data ?? []).map((p) => [p.attributes.address, p]));
     for (const j of batch) {
       const p = got.get(j.pool);
+      // A pool that has vanished stays vanished. Keep its checks up to 6h (the séance's
+      // horizon needs them) and stop paying for the 24h, 72h and 7d ones.
+      if (!p && (j.label === '1h' || j.label === '6h')) gone.add(j.pool);
       append('checks.ndjson', { t: now, label: j.label, ...(p ? snap(p) : { pool: j.pool, missing: true }) });
       // Token security/holder info is mostly empty at birth; fetch it once the token is an hour old.
-      if (j.label === '1h' && p) state.infoQueue.push(p.relationships.base_token.data.id.replace(/^solana_/, ''));
+      // Holder and dev data is only worth a call for tokens still trading at 1h; one already
+      // below $1k of liquidity is dead (see isDead in build-data) and gets none.
+      if (j.label === '1h' && p && (num(p.attributes.reserve_in_usd) ?? 0) >= 1000) {
+        state.infoQueue.push({ token: p.relationships.base_token.data.id.replace(/^solana_/, ''), at: now });
+      }
     }
+    if (gone.size) state.due = state.due.filter((j) => !(gone.has(j.pool) && LATE.has(j.label)));
   }
   log(`checked ${ready.length} checkpoints`);
 }
@@ -123,7 +134,11 @@ async function runChecks() {
 async function drainInfo(budget) {
   let n = 0;
   while (state.infoQueue.length && n < budget) {
-    const token = state.infoQueue.shift();
+    const item = state.infoQueue.shift();
+    // Info taken hours after the 1h check would describe a different token (holders move on),
+    // so stale entries are dropped rather than fetched. Bare strings are an old backlog.
+    if (typeof item === 'string' || Date.now() - item.at > INFO_MAX_AGE) continue;
+    const token = item.token;
     const d = await api(`/networks/solana/tokens/${token}/info`);
     const a = d?.data?.attributes;
     if (a) append('tokens.ndjson', {
