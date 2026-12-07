@@ -66,8 +66,9 @@ export default function NecropolisApp() {
             </div>
           ))}
           <div className="mt-1 flex items-center gap-2">
-            <span className="inline-block h-2 w-2 rounded-full bg-[#9ef0c9]" />
-            <span className="text-zinc-300">Still alive</span>
+            <span className="inline-block h-2 w-2 rounded-full bg-[#9ef0c9] shadow-[0_0_6px_#9ef0c9]" />
+            <span className="text-zinc-300">Green dots = still alive</span>
+            {data && <span className="text-zinc-500">{data.living.length}</span>}
           </div>
           <div className="mt-2 text-[10px] text-zinc-500">Stone height = peak value</div>
         </div>
