@@ -5,11 +5,12 @@ import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Billboard, OrbitControls, Sparkles, Stars, Text, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CAUSE_COLOR, type Cause } from '@/lib/types';
+import { CAUSE_COLOR, dexName, type Cause } from '@/lib/types';
 import type { City, District, Grave } from '@/lib/cityLayout';
 
 export interface Zoom { factor: number; key: number }
-export interface Focus { x: number; z: number; y?: number; dist: number; key: number; pitch?: number }
+// from: optional view direction on the ground (x, z), e.g. to look at a gate head-on.
+export interface Focus { x: number; z: number; y?: number; dist: number; key: number; pitch?: number; from?: [number, number] }
 
 type OrbitControlsImpl = { target: THREE.Vector3; autoRotate: boolean; update: () => void };
 
@@ -336,28 +337,72 @@ function Plots({ districts, lite, onDistrict }: { districts: District[]; lite: b
               </group>
             ))}
             <Suspense fallback={null}>
-              <Billboard position={[0, 2.6, r + 0.4]}>
-                <Text
-                  fontSize={0.7}
-                  color="#e4e4e7"
-                  anchorX="center"
-                  anchorY="middle"
-                  outlineWidth={0.035}
-                  outlineColor="#000"
-                  onClick={(e) => { e.stopPropagation(); if (e.delta > 5) return; onDistrict(d); }}
-                  onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
-                  onPointerOut={() => { document.body.style.cursor = ''; }}
-                >
-                  {d.dex}
-                </Text>
-                <Text position={[0, -0.6, 0]} fontSize={0.34} color="#a1a1aa" anchorX="center" anchorY="middle" outlineWidth={0.02} outlineColor="#000">
-                  {`${d.corpses.length} graves here · ${d.births} born`}
-                </Text>
-              </Billboard>
+              <Signboard d={d} r={r} lite={lite} onDistrict={onDistrict} />
             </Suspense>
           </group>
         );
       })}
+    </>
+  );
+}
+
+// A wooden sign at each plot's gate: "pump.fun · graveyard". From far away the
+// sign is too small to read, so a plain floating name takes over.
+function Signboard({ d, r, lite, onDistrict }: { d: District; r: number; lite: boolean; onDistrict: (d: District) => void }) {
+  const name = dexName(d.dex);
+  const w = Math.max(3.2, name.length * 0.36 + 1.4);
+  const far = useRef<THREE.Group>(null);
+  const near = useRef<THREE.Group>(null);
+  const spot = useMemo(() => new THREE.Vector3(d.x, 0, d.z + r + 1.6), [d.x, d.z, r]);
+  useFrame(({ camera }) => {
+    const dist = camera.position.distanceTo(spot);
+    if (far.current) far.current.visible = dist > 45;
+    if (near.current) near.current.visible = dist <= 70;
+  });
+  const click = (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.delta > 5) return; onDistrict(d); };
+  const hover = (on: boolean) => () => { document.body.style.cursor = on ? 'pointer' : ''; };
+  const face = (flip: boolean) => (
+    <group rotation-y={flip ? Math.PI : 0} position-z={flip ? -0.05 : 0.05}>
+      <Text position={[0, 0.2, 0]} fontSize={0.55} color="#f3e7c9" anchorX="center" anchorY="middle" maxWidth={w - 0.4} outlineWidth={0.012} outlineColor="#1a120b">
+        {name}
+      </Text>
+      <Text position={[0, -0.32, 0]} fontSize={0.24} letterSpacing={0.35} color="#d9b77a" anchorX="center" anchorY="middle">
+        GRAVEYARD
+      </Text>
+    </group>
+  );
+  return (
+    <>
+      <group ref={near} position={[0, 0, r + 1.6]}>
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * (w / 2 - 0.2), 1.25, 0]} castShadow={!lite}>
+            <boxGeometry args={[0.14, 2.5, 0.14]} />
+            <meshStandardMaterial color="#2a1d12" roughness={0.9} />
+          </mesh>
+        ))}
+        <group position-y={2.15} onClick={click} onPointerOver={hover(true)} onPointerOut={hover(false)}>
+          <mesh castShadow={!lite}>
+            <boxGeometry args={[w, 1.15, 0.08]} />
+            <meshStandardMaterial color="#4a3320" roughness={0.85} />
+          </mesh>
+          <mesh position-y={0.62}>
+            <boxGeometry args={[w + 0.3, 0.1, 0.22]} />
+            <meshStandardMaterial color="#2a1d12" roughness={0.9} />
+          </mesh>
+          {face(false)}
+          {face(true)}
+        </group>
+        <Text position={[0, 0.55, 0.12]} fontSize={0.2} color="#a8a29e" anchorX="center" anchorY="middle">
+          {`${d.births.toLocaleString()} launched here`}
+        </Text>
+      </group>
+      <group ref={far} visible={false}>
+        <Billboard position={[0, 5.5, r]}>
+          <Text fontSize={2.4} color="#f3e7c9" anchorX="center" anchorY="middle" outlineWidth={0.12} outlineColor="#000" onClick={click} onPointerOver={hover(true)} onPointerOut={hover(false)}>
+            {name}
+          </Text>
+        </Billboard>
+      </group>
     </>
   );
 }
@@ -477,7 +522,7 @@ function CameraRig({ focus, zoom, interruptedRef }: {
     if (focus && focus.key !== seen.current) {
       seen.current = focus.key;
       const target = new THREE.Vector3(focus.x, focus.y ?? 0.8, focus.z);
-      const dir = camera.position.clone().sub(controls.target).setY(0);
+      const dir = focus.from ? new THREE.Vector3(focus.from[0], 0, focus.from[1]) : camera.position.clone().sub(controls.target).setY(0);
       if (dir.lengthSq() < 0.01) dir.set(1, 0, 1);
       dir.normalize();
       const pos = target.clone().add(dir.multiplyScalar(focus.dist)).setY(target.y + focus.dist * (focus.pitch ?? 0.6));

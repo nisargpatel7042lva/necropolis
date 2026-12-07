@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -22,6 +22,14 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Necropolis: the Solana token graveyard",
   description: "Every Solana token that died, and a séance that tells you if a new one looks like them. Data from CoinGecko API.",
+};
+
+// Full-bleed on phones with notches; the pages pad themselves with safe-area insets.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#06080a",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

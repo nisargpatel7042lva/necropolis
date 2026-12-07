@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #06080a;
+  --foreground: #ededed;
 }
 
 @theme inline {
@@ -31,3 +31,6 @@ html { scroll-behavior: smooth; }
 .rise { animation: rise 0.9s ease-out both; }
 @keyframes drift { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .drift { animation: drift 5s ease-in-out infinite; }
+
+/* Phones: no grey tap flash, and inputs at 16px so iOS does not zoom in on focus. */
+* { -webkit-tap-highlight-color: transparent; }

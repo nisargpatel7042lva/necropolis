@@ -81,3 +81,14 @@ export const CAUSE_BLURB: Record<Cause, string> = {
   slow_bleed: 'Rose a little, then faded until nobody traded it anymore.',
   vanished: 'The pool disappeared from the market entirely.',
 };
+
+// Launchpad ids from CoinGecko, as people say them.
+const DEX_NAMES: Record<string, string> = {
+  'pump-fun': 'pump.fun', pumpswap: 'PumpSwap', 'meteora-damm-v2': 'Meteora DAMM v2', 'meteora-dbc': 'Meteora DBC',
+  meteora: 'Meteora', 'meteora-dlmm': 'Meteora DLMM', raydium: 'Raydium', 'raydium-clmm': 'Raydium CLMM', 'raydium-cp': 'Raydium CPMM',
+  'raydium-launchlab': 'LaunchLab', orca: 'Orca', stonkfun: 'stonk.fun', 'heaven-dex': 'Heaven', fluxbeam: 'FluxBeam', moonshot: 'Moonshot',
+  'believe-app': 'Believe', 'boop-fun': 'boop.fun', bonkfun: 'bonk.fun', 'letsbonk-fun': 'LetsBonk',
+};
+export function dexName(id: string) {
+  return DEX_NAMES[id] ?? id.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
