@@ -18,7 +18,8 @@ const BASE = KEY
   ? 'https://pro-api.coingecko.com/api/v3/onchain'
   : 'https://api.geckoterminal.com/api/v2';
 const HEADERS = { accept: 'application/json', ...(KEY ? { 'x-cg-pro-api-key': KEY } : {}) };
-const CALLS_PER_MIN = KEY ? 300 : 6;
+// 30/min keeps a 500k-call monthly plan safe even if the crawler runs nonstop.
+const CALLS_PER_MIN = KEY ? 30 : 6;
 const NEW_POOL_PAGES = KEY ? 5 : 3;
 const POLL_MS = 60_000;
 // Revisit offsets after pool creation.
