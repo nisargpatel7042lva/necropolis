@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Dial from './Dial';
+import Reveal from './Reveal';
+import { AlertIcon, ArrowIcon, CheckIcon } from './Icons';
 import SiteNav from './SiteNav';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 
@@ -73,11 +75,11 @@ export default function Landing() {
                 spellCheck={false}
                 className="min-w-0 flex-1 rounded-xl border border-zinc-600 bg-black/60 px-4 py-3.5 font-mono text-base outline-none sm:text-sm backdrop-blur placeholder:text-zinc-500 focus:border-emerald-400/70"
               />
-              <button className="rounded-xl bg-emerald-400 px-6 py-3.5 text-base font-semibold text-black hover:bg-emerald-300 sm:text-sm">Ask the dead</button>
+              <button className="btn btn-primary px-6 py-3.5 text-base sm:text-sm">Ask the dead <ArrowIcon /></button>
             </form>
             <div className="rise mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm" style={{ animationDelay: '0.4s' }}>
               {example && <Link href={`/seance?mint=${example}`} className="text-zinc-400 underline decoration-zinc-600 underline-offset-4 hover:text-zinc-100">Try a token that launched recently</Link>}
-              <Link href="/city" className="text-emerald-300 hover:text-emerald-200">Walk the graveyard in 3D →</Link>
+              <Link href="/city" className="inline-flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200">Walk the graveyard in 3D <ArrowIcon /></Link>
             </div>
 
             {data && (
@@ -94,31 +96,35 @@ export default function Landing() {
 
       {/* How it works */}
       <section id="how" className="mx-auto max-w-6xl scroll-mt-4 px-5 py-16 sm:px-6 sm:py-24">
-        <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-500">How it works</p>
-        <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Three steps, all on live data.</h2>
+        <Reveal>
+          <p className="eyebrow">How it works</p>
+          <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Three steps, all on live data.</h2>
+        </Reveal>
         <div className="mt-8 grid gap-4 sm:mt-12 sm:gap-5 md:grid-cols-3">
           {[
             { n: '01', t: 'We watch every birth', b: 'Every minute we pull the newest Solana pools from the CoinGecko API: pump.fun, PumpSwap, Meteora, Raydium and more. Each new token gets a birth certificate: its value, liquidity and who holds it.' },
             { n: '02', t: 'We check back, and bury the dead', b: 'We look at every token again after 1 hour, 6 hours, a day, 3 days and a week. If its money is gone or nobody trades it anymore, it gets a stone in the graveyard, with how it died.' },
             { n: '03', t: 'You ask the dead', b: 'Paste any token. We find the 25 buried and living tokens that looked most like it at birth and show what happened to them. The share that died is its ghost score.' },
-          ].map((s) => (
-            <div key={s.n} className="group rounded-2xl border border-zinc-800 bg-gradient-to-b from-zinc-900/60 to-transparent p-6 transition hover:border-emerald-400/40">
+          ].map((s, i) => (
+            <Reveal key={s.n} delay={i * 90} className="group rounded-2xl border border-zinc-800 bg-gradient-to-b from-zinc-900/60 to-transparent p-6 transition-colors hover:border-emerald-400/40">
               <div className="font-mono text-sm text-emerald-300/80">{s.n}</div>
               <h3 className="mt-3 font-serif text-2xl font-semibold text-zinc-100">{s.t}</h3>
               <p className="mt-3 text-sm leading-relaxed text-zinc-400">{s.b}</p>
-            </div>
+            </Reveal>
           ))}
         </div>
       </section>
 
       {/* Causes of death */}
       <section className="mx-auto max-w-6xl px-5 py-12 sm:px-6 sm:py-16">
-        <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-500">The causes of death</p>
-        <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Five ways a token dies.</h2>
-        <p className="mt-3 max-w-2xl text-zinc-400">Every buried token gets one, worked out from what the CoinGecko data showed at each check. Each card says how we decide it.</p>
+        <Reveal>
+          <p className="eyebrow">The causes of death</p>
+          <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Five ways a token dies.</h2>
+          <p className="mt-3 max-w-2xl text-zinc-400">Every buried token gets one, worked out from what the CoinGecko data showed at each check. Each card says how we decide it.</p>
+        </Reveal>
         <ul className="mt-8 space-y-3 md:hidden">
-          {CAUSES.map((c) => (
-            <li key={c}>
+          {CAUSES.map((c, i) => (
+            <Reveal as="li" key={c} delay={i * 60}>
               <Link href="/city" className="flex gap-4 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 p-3" style={{ borderLeft: `3px solid ${CAUSE_COLOR[c]}` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={CAUSE_ART[c]} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
@@ -130,12 +136,13 @@ export default function Landing() {
                   <p className="mt-1 text-xs leading-relaxed text-zinc-400">{CAUSE_BLURB[c]}</p>
                 </div>
               </Link>
-            </li>
+            </Reveal>
           ))}
         </ul>
         <div className="mt-10 hidden grid-cols-5 gap-4 md:grid">
-          {CAUSES.map((c) => (
-            <Link key={c} href="/city" className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-zinc-800">
+          {CAUSES.map((c, i) => (
+            <Reveal key={c} delay={i * 80}>
+            <Link href="/city" className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={CAUSE_ART[c]} alt={CAUSE_LABEL[c]} className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-110" />
               <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
@@ -148,6 +155,7 @@ export default function Landing() {
               </div>
               <div className="absolute inset-x-0 top-0 h-1" style={{ background: CAUSE_COLOR[c] }} />
             </Link>
+            </Reveal>
           ))}
         </div>
       </section>
@@ -155,8 +163,8 @@ export default function Landing() {
       {/* Séance preview */}
       <section className="mx-auto max-w-6xl px-5 py-16 sm:px-6 sm:py-24">
         <div className="grid items-center gap-8 md:grid-cols-2 md:gap-12">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-500">The séance</p>
+          <Reveal>
+            <p className="eyebrow">The séance</p>
             <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">A gut check in five seconds.</h2>
             <p className="mt-4 text-zinc-400">
               You get a ghost score, the warning signs we found (creator still holds a lot, mint authority not revoked, thin liquidity, more sellers than buyers),
@@ -165,14 +173,14 @@ export default function Landing() {
             <p className="mt-4 text-sm text-zinc-500">It tells you what happened to similar tokens. It is not a prediction, and not financial advice.</p>
             <div className="mt-6 flex flex-wrap gap-2">
               {[0.18, 0.52, 0.86].map((v) => (
-                <button key={v} onClick={() => setDemo(v)} className={`rounded-lg border px-3 py-2 text-sm ${demo === v ? 'border-emerald-400/60 text-emerald-200' : 'border-zinc-700 text-zinc-400 hover:text-zinc-200'}`}>
+                <button key={v} onClick={() => setDemo(v)} aria-pressed={demo === v} className={`btn px-3.5 py-2 ${demo === v ? 'border border-emerald-400/60 bg-emerald-400/10 text-emerald-100' : 'btn-secondary text-zinc-400'}`}>
                   {v < 0.4 ? 'Healthy-looking' : v < 0.7 ? 'Mixed' : 'Looks doomed'}
                 </button>
               ))}
             </div>
-          </div>
+          </Reveal>
 
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-[0_0_80px_-20px_rgba(110,231,183,0.25)] sm:p-6">
+          <Reveal delay={120} className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-[0_0_80px_-20px_rgba(110,231,183,0.25)] sm:p-6">
             <div className="flex items-center gap-4 sm:gap-5">
               <Dial key={demo} value={demo} className="h-24 w-24 sm:h-32 sm:w-32" />
               <div>
@@ -191,26 +199,28 @@ export default function Landing() {
               ))}
             </div>
             <ul className="mt-4 space-y-1 text-sm text-amber-200/90">
-              {demo >= 0.4 && <li>⚠ Its creator holds 18% of the supply.</li>}
-              {demo >= 0.7 && <li>⚠ Only $900 of liquidity: selling may move the price a lot.</li>}
-              {demo < 0.4 && <li className="text-emerald-300/80">✓ No warning signs found.</li>}
+              {demo >= 0.4 && <li className="flex items-start gap-2"><AlertIcon className="mt-0.5 shrink-0 text-amber-300" /> Its creator holds 18% of the supply.</li>}
+              {demo >= 0.7 && <li className="flex items-start gap-2"><AlertIcon className="mt-0.5 shrink-0 text-amber-300" /> Only $900 of liquidity: selling may move the price a lot.</li>}
+              {demo < 0.4 && <li className="flex items-start gap-2 text-emerald-300/80"><CheckIcon className="mt-0.5 shrink-0" /> No warning signs found.</li>}
             </ul>
-            <Link href={example ? `/seance?mint=${example}` : '/seance'} className="mt-6 block rounded-xl bg-emerald-400 px-4 py-3 text-center text-sm font-semibold text-black hover:bg-emerald-300 sm:inline-block">
-              Run a real séance →
+            <Link href={example ? `/seance?mint=${example}` : '/seance'} className="btn btn-primary mt-6 w-full sm:w-auto">
+              Run a real séance <ArrowIcon />
             </Link>
-          </div>
+          </Reveal>
         </div>
       </section>
 
       {/* Launchpad death rates */}
       {rates.length > 0 && (
         <section className="mx-auto max-w-6xl px-5 py-12 sm:px-6 sm:py-16">
-          <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-500">From our data</p>
-          <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Dead within the first hour.</h2>
-          <p className="mt-3 max-w-2xl text-zinc-400">Share of tokens already dead at their 1-hour check, by launchpad. Each bar shows dead / checked.</p>
+          <Reveal>
+            <p className="eyebrow">From our data</p>
+            <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Dead within the first hour.</h2>
+            <p className="mt-3 max-w-2xl text-zinc-400">Share of tokens already dead at their 1-hour check, by launchpad. Each bar shows dead / checked.</p>
+          </Reveal>
           <div className="mt-10 space-y-3">
-            {rates.map((r) => (
-              <div key={r.dex} className="group grid grid-cols-[6.5rem_1fr_3rem] items-center gap-3 sm:grid-cols-[9rem_1fr_4rem] sm:gap-4" title={`${r.dead} of ${r.checked} checked tokens were dead after 1 hour`}>
+            {rates.map((r, i) => (
+              <Reveal key={r.dex} delay={i * 50} className="group grid grid-cols-[6.5rem_1fr_3rem] items-center gap-3 sm:grid-cols-[9rem_1fr_4rem] sm:gap-4" title={`${r.dead} of ${r.checked} checked tokens were dead after 1 hour`}>
                 <span className="truncate text-sm text-zinc-300">{dexName(r.dex)}</span>
                 <div className="h-7 overflow-hidden rounded bg-zinc-900">
                   <div className="flex h-full items-center rounded bg-gradient-to-r from-red-500/80 to-red-400/60 px-2 text-[11px] text-black/80 transition-all duration-700 group-hover:from-red-400 group-hover:to-red-300"
@@ -219,7 +229,7 @@ export default function Landing() {
                   </div>
                 </div>
                 <span className="text-right font-mono text-sm text-zinc-200">{Math.round(r.rate * 100)}%</span>
-              </div>
+              </Reveal>
             ))}
           </div>
           <p className="mt-4 text-xs text-zinc-500">Our data is still growing: these numbers move as more 6-hour, 24-hour and 7-day checks come in.</p>
@@ -229,23 +239,23 @@ export default function Landing() {
       {/* Solana */}
       <section className="mx-auto max-w-6xl px-5 py-16 sm:px-6 sm:py-24">
         <div className="grid gap-4 sm:gap-5 md:grid-cols-2">
-          <div className="rounded-2xl border border-zinc-800 p-6 sm:p-8">
-            <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-500">On Solana</p>
+          <Reveal className="rounded-2xl border border-zinc-800 p-6 sm:p-8">
+            <p className="eyebrow">On Solana</p>
             <h3 className="mt-3 font-serif text-3xl font-semibold text-zinc-50 sm:text-4xl">Press F to pay respects.</h3>
             <p className="mt-3 text-sm leading-relaxed text-zinc-400">
               Every grave has a spot on Solana. Leave an F and it is written onchain for the cost of a network fee, so anyone can count a token&apos;s mourners
               without trusting us. Every grave is also a Solana Blink: share it on X and people can hold the séance or pay respects right from the post.
             </p>
-            <Link href="/city" className="mt-5 inline-block text-sm text-emerald-300 hover:text-emerald-200">Find a grave to honour →</Link>
-          </div>
-          <div className="rounded-2xl border border-zinc-800 p-6 sm:p-8">
-            <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-500">Who it is for</p>
+            <Link href="/city" className="mt-5 inline-flex items-center gap-1.5 text-sm text-emerald-300 hover:text-emerald-200">Find a grave to honour <ArrowIcon /></Link>
+          </Reveal>
+          <Reveal delay={100} className="rounded-2xl border border-zinc-800 p-6 sm:p-8">
+            <p className="eyebrow">Who it is for</p>
             <ul className="mt-4 space-y-4 text-sm text-zinc-300">
               <li><span className="font-serif text-xl text-zinc-100">Traders</span><br /><span className="text-zinc-400">Check a token before you buy it, in five seconds.</span></li>
               <li><span className="font-serif text-xl text-zinc-100">Communities</span><br /><span className="text-zinc-400">Drop a grave link in the chat when someone shills a rug.</span></li>
               <li><span className="font-serif text-xl text-zinc-100">Researchers</span><br /><span className="text-zinc-400">See how fast tokens die, on which launchpad, and how.</span></li>
             </ul>
-          </div>
+          </Reveal>
         </div>
       </section>
 
@@ -254,11 +264,13 @@ export default function Landing() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/art/hero.webp" alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />
         <div className="relative mx-auto max-w-6xl px-5 py-16 text-center sm:px-6 sm:py-24">
-          <h2 className="font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">The dead are waiting.</h2>
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href="/city" className="rounded-xl bg-emerald-400 px-5 py-3.5 text-sm font-semibold text-black hover:bg-emerald-300">Enter the graveyard</Link>
-            <Link href="/seance" className="rounded-xl border border-zinc-600 bg-black/50 px-5 py-3.5 text-sm text-zinc-200 hover:border-zinc-400">Hold a séance</Link>
-          </div>
+          <Reveal>
+            <h2 className="font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">The dead are waiting.</h2>
+            <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+              <Link href="/city" className="btn btn-primary">Enter the graveyard</Link>
+              <Link href="/seance" className="btn btn-secondary">Hold a séance</Link>
+            </div>
+          </Reveal>
         </div>
       </section>
 

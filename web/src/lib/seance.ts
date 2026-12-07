@@ -155,7 +155,7 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
     ghost_score: nearest.length ? dead / nearest.length : null,
     basis: subject.age_hours <= 1 ? 'launch' : 'now_vs_launch',
     sample: { k: nearest.length, dead, corpus: known.length },
-    neighbours: nearest.slice(0, 8).map(({ t, d }) => ({
+    neighbours: nearest.map(({ t, d }) => ({
       symbol: t.symbol, name: t.name, dex: t.dex, pool: t.pool, born: t.born,
       birth_fdv: t.birth_fdv, peak_fdv: t.peak_fdv, dead: t.dead,
       cause: t.dead && 'cause' in t ? t.cause : null, died_by: 'died_by' in t ? t.died_by : null,
