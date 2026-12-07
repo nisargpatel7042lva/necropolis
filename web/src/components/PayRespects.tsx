@@ -36,7 +36,7 @@ function useMobileWalletAdapter() {
     if (mwaRegistered) return;
     mwaRegistered = true;
     import('@solana-mobile/wallet-standard-mobile').then((m) => m.registerMwa({
-      appIdentity: { name: 'Necropolis', uri: window.location.origin, icon: '/necropolis-icon.png' },
+      appIdentity: { name: 'Necropolis', uri: window.location.origin, icon: '/icon-512.png' },
       authorizationCache: m.createDefaultAuthorizationCache(),
       chains: [CHAIN],
       chainSelector: m.createDefaultChainSelector(),

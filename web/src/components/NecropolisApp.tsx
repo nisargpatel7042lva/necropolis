@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { Mark } from './Mark';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { epitaph, usd } from '@/lib/epitaph';
 import { buildCity, type District, type Grave } from '@/lib/cityLayout';
@@ -173,7 +174,10 @@ export default function NecropolisApp() {
       <header className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/85 via-black/50 to-transparent px-3 pb-8 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 sm:pt-5">
         <div className="flex items-start gap-3">
           <div className="pointer-events-auto min-w-0">
-            <Link href="/" className="font-serif text-2xl font-semibold leading-none tracking-wide text-zinc-100 hover:text-white sm:text-3xl">Necropolis</Link>
+            <Link href="/" aria-label="Necropolis home" className="flex items-center gap-2.5 text-zinc-100 hover:text-white">
+              <Mark width={22} className="sm:h-[34px] sm:w-[27px]" />
+              <span className="font-display text-xl font-semibold leading-none tracking-[0.06em] sm:text-2xl">Necropolis</span>
+            </Link>
             {data && (
               <p className="mt-1.5 truncate font-mono text-[11px] text-zinc-400 sm:text-xs">
                 <span className="text-red-300">{data.totals.corpses.toLocaleString()} buried</span> · <span className="text-emerald-300">{data.totals.living.toLocaleString()} alive</span>

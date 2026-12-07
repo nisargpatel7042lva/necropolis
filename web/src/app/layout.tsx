@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cormorant_Garamond, Geist, Geist_Mono } from "next/font/google";
+import { Cinzel, Cormorant_Garamond, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,14 +14,27 @@ const cormorant = Cormorant_Garamond({
   style: ["normal", "italic"],
 });
 
+const cinzel = Cinzel({
+  variable: "--font-cinzel",
+  subsets: ["latin"],
+  weight: ["600", "700"],
+});
+
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
 
+const TITLE = "Necropolis: the Solana token graveyard";
+const DESCRIPTION = "Every Solana token that died, and a séance that tells you if a new one looks like them. Data from CoinGecko API.";
+
 export const metadata: Metadata = {
-  title: "Necropolis: the Solana token graveyard",
-  description: "Every Solana token that died, and a séance that tells you if a new one looks like them. Data from CoinGecko API.",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://necropolis-eight.vercel.app"),
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: "Necropolis",
+  openGraph: { type: "website", siteName: "Necropolis", title: TITLE, description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
 // Full-bleed on phones with notches; the pages pad themselves with safe-area insets.
@@ -36,7 +49,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${cormorant.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${cormorant.variable} ${cinzel.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
