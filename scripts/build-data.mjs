@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(root, 'data');
-const OUT = path.join(root, 'web', 'public', 'necropolis.json');
+const OUT = path.join(root, 'web', 'corpus', 'corpus.json'); // full corpus, server-only (séance)
+const LIGHT = path.join(root, 'web', 'public', 'necropolis.json'); // sample for the browser
+const SHOWN = 2500;
 const LABELS = ['1h', '6h', '24h', '72h', '7d'];
 
 const read = (f) => {
@@ -90,4 +92,18 @@ const out = {
 };
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(out));
-console.log(`necropolis.json: ${out.totals.births} births, ${out.totals.corpses} corpses, ${out.totals.living} living, ${(fs.statSync(OUT).size / 1024).toFixed(0)} KB`);
+
+// The browser gets every count but only a sample of graves: the richest 300 dead,
+// plus an even spread of the rest, so the city keeps the real mix of causes.
+const causeCounts = {};
+for (const c of out.corpses) causeCounts[c.cause] = (causeCounts[c.cause] ?? 0) + 1;
+const top = out.corpses.slice(0, 300);
+const rest = out.corpses.slice(300);
+const step = Math.max(1, rest.length / (SHOWN - top.length));
+const spread = [];
+for (let i = 0; i < rest.length && spread.length < SHOWN - top.length; i += step) spread.push(rest[Math.floor(i)]);
+const light = { ...out, cause_counts: causeCounts, shown: top.length + spread.length, corpses: [...top, ...spread], living: out.living.slice(0, 600) };
+fs.writeFileSync(LIGHT, JSON.stringify(light));
+const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0);
+console.log(`corpus.json: ${out.totals.births} births, ${out.totals.corpses} corpses, ${out.totals.living} living, ${kb(OUT)} KB`);
+console.log(`necropolis.json: ${light.shown} graves shown, ${light.living.length} living, ${kb(LIGHT)} KB`);

@@ -1,5 +1,5 @@
-import NecropolisApp from '@/components/NecropolisApp';
+import Landing from '@/components/Landing';
 
 export default function Home() {
-  return <NecropolisApp />;
+  return <Landing />;
 }

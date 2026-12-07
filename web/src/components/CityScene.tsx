@@ -1,103 +1,395 @@
 'use client';
 
-import { memo, Suspense, useMemo, useRef, useLayoutEffect } from 'react';
+import { memo, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Billboard, Text, Stars } from '@react-three/drei';
+import { Billboard, OrbitControls, Sparkles, Stars, Text, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
-import { CAUSE_COLOR, type Corpse, type Living, type Necropolis } from '@/lib/types';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CAUSE_COLOR, type Cause } from '@/lib/types';
+import type { City, District, Grave } from '@/lib/cityLayout';
 
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));
-const SPACING = 1.1;
+export interface Focus { x: number; z: number; y?: number; dist: number; key: number; pitch?: number }
 
-interface District {
-  dex: string;
-  x: number;
-  z: number;
-  radius: number;
-  births: number;
-  corpses: Corpse[];
-  living: Living[];
+type OrbitControlsImpl = { target: THREE.Vector3; autoRotate: boolean; update: () => void };
+
+const CAUSES: Cause[] = ['rug', 'pump_and_dump', 'stillborn', 'slow_bleed', 'vanished'];
+const STONE_W = 0.56;
+const PLINTH_H = 0.12;
+
+// Phones and tablets get a lighter scene: no shadows, fewer trees, one mist layer.
+const isLite = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse), (max-width: 640px)').matches;
+
+// Deterministic pseudo-random numbers so the scenery doesn't reshuffle on every render.
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-// Lay launchpads out on a spiral, biggest in the middle. Each district's
-// size follows how many tokens it has buried and housed.
-function layout(data: Necropolis): District[] {
-  const dexes = Object.entries(data.launchpads).sort((a, b) => b[1].births - a[1].births);
-  const out: District[] = [];
-  let angle = 0;
-  let ring = 0;
-  dexes.forEach(([dex, pad], i) => {
-    const corpses = data.corpses.filter((c) => c.dex === dex);
-    const living = data.living.filter((l) => l.dex === dex);
-    const radius = Math.max(2.5, Math.sqrt(corpses.length + 4) * SPACING * 0.75);
-    if (i === 0) {
-      out.push({ dex, x: 0, z: 0, radius, births: pad.births, corpses, living });
-      ring = radius + 4;
-      return;
+// Texture setup, applied once when each texture loads.
+function setup(repeat: [number, number], offset: [number, number] = [0, 0], color = true, clamp = false) {
+  return (t: THREE.Texture | THREE.Texture[]) => {
+    for (const tex of Array.isArray(t) ? t : [t]) {
+      if (color) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+      tex.repeat.set(...repeat);
+      tex.offset.set(...offset);
+      tex.anisotropy = 4;
     }
-    const prev = out[out.length - 1];
-    angle += (prev.radius + radius + 3) / ring;
-    if (angle > Math.PI * 2) { angle = 0; ring += 14; }
-    out.push({ dex, x: Math.cos(angle) * (ring + radius), z: Math.sin(angle) * (ring + radius), radius, births: pad.births, corpses, living });
-  });
-  return out;
+  };
+}
+// Front-cap UVs of the headstone are shape coordinates (x in ±STONE_W/2, y in 0..1): fit the carved face to them.
+const setupFace = setup([1 / STONE_W, 1], [0.5, 0]);
+const setupSide = setup([0.8, 1.6]);
+const setupSoil = setup([0.5, 0.5]);
+const setupGround = setup([140, 140]);
+const setupHorizon = setup([3, 1]);
+const setupTree = setup([1, 1], [0, 0], false, true);
+const setupMist = setup([6, 6], [0, 0], false);
+
+// A classic arched headstone, 1 unit tall with its foot at y = 0, so an
+// instance's y-scale is simply its height. Group 0 is the carved front and
+// back, group 1 the sides.
+function headstoneGeometry() {
+  const w = STONE_W;
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, 0);
+  s.lineTo(-w / 2, 1 - w / 2);
+  s.absarc(0, 1 - w / 2, w / 2, Math.PI, 0, true);
+  s.lineTo(w / 2, 0);
+  s.lineTo(-w / 2, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 2, curveSegments: 12 });
+  g.translate(0, 0, -0.06);
+  return g;
 }
 
-function stoneHeight(c: Corpse) {
-  const v = Math.max(1000, c.peak_fdv || 1000);
-  return 0.5 + Math.min(4, Math.log10(v / 1000)) * 0.9;
+// Two crossed planes: reads as a tree from every angle without billboarding.
+function treeGeometry() {
+  const a = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+  const b = a.clone().rotateY(Math.PI / 2);
+  return mergeGeometries([a, b])!;
 }
 
-function Tombstones({ districts, onPick, onHover }: {
-  districts: District[];
-  onPick: (c: Corpse) => void;
-  onHover: (c: Corpse | null) => void;
+const gateClear = (a: number, width: number) => Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < width;
+
+interface Textures { face: THREE.Texture; side: THREE.Texture; soil: THREE.Texture }
+
+function CauseGraves({ cause, graves, tex, visible, lite, onPick, onHover }: {
+  cause: Cause; graves: Grave[]; tex: Textures; visible: boolean; lite: boolean;
+  onPick: (g: Grave) => void; onHover: (g: Grave | null) => void;
 }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const all = useMemo(() => districts.flatMap((d) => d.corpses.map((c, i) => ({ c, d, i }))), [districts]);
+  const stone = useRef<THREE.InstancedMesh>(null);
+  const plinth = useRef<THREE.InstancedMesh>(null);
+  const mound = useRef<THREE.InstancedMesh>(null);
+  const candle = useRef<THREE.InstancedMesh>(null);
+  const flame = useRef<THREE.MeshBasicMaterial>(null);
+  const stoneGeo = useMemo(() => headstoneGeometry(), []);
+  const ghost = cause === 'vanished';
+  const color = CAUSE_COLOR[cause];
+  const tint = useMemo(() => new THREE.Color('#d2d4d4').lerp(new THREE.Color(color), 0.1), [color]);
 
   useLayoutEffect(() => {
-    const mesh = ref.current;
-    if (!mesh) return;
     const m = new THREE.Matrix4();
+    const e = new THREE.Euler();
     const q = new THREE.Quaternion();
-    const color = new THREE.Color();
-    all.forEach(({ c, d, i }, k) => {
-      const r = Math.sqrt(i + 0.5) * SPACING * 0.75;
-      const a = i * GOLDEN;
-      const h = stoneHeight(c);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a + ((k * 7919) % 100) / 400);
-      m.compose(new THREE.Vector3(d.x + Math.cos(a) * r, h / 2, d.z + Math.sin(a) * r), q, new THREE.Vector3(1, h, 1));
-      mesh.setMatrixAt(k, m);
-      mesh.setColorAt(k, color.set(CAUSE_COLOR[c.cause]));
+    const qy = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const local = new THREE.Vector3();
+    graves.forEach((g, k) => {
+      qy.setFromAxisAngle(up, g.yaw);
+      q.setFromEuler(e.set(g.tilt, g.yaw, 0, 'YXZ'));
+      // Headstone stands on its plinth; rugged ones lean over.
+      const w = 0.9 + (g.h - 0.65) * 0.35;
+      m.compose(new THREE.Vector3(g.x, PLINTH_H, g.z), q, new THREE.Vector3(w, g.h, w));
+      stone.current?.setMatrixAt(k, m);
+      m.compose(new THREE.Vector3(g.x, PLINTH_H / 2, g.z), qy, new THREE.Vector3(w, 1, w));
+      plinth.current?.setMatrixAt(k, m);
+      // The grave itself: a low mound of earth in front of the stone.
+      local.set(0, 0.04, 0.62).applyQuaternion(qy);
+      m.compose(new THREE.Vector3(g.x + local.x, local.y, g.z + local.z), qy, new THREE.Vector3(1, 1, 1));
+      mound.current?.setMatrixAt(k, m);
+      // A candle at the foot, burning in the colour of the cause of death.
+      local.set(0.22, PLINTH_H + 0.06, 0.2).applyQuaternion(qy);
+      m.compose(new THREE.Vector3(g.x + local.x, local.y, g.z + local.z), qy, new THREE.Vector3(1, 1, 1));
+      candle.current?.setMatrixAt(k, m);
     });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
-  }, [all]);
+    for (const r of [stone, plinth, mound, candle]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      r.current.computeBoundingSphere();
+    }
+  }, [graves]);
 
-  if (!all.length) return null;
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    if (flame.current) flame.current.opacity = 0.6 + Math.sin(t * 7 + cause.length) * 0.12 + Math.sin(t * 13) * 0.08;
+  });
+
+  if (!graves.length) return null;
+  const n = graves.length;
   return (
-    <instancedMesh
-      ref={ref}
-      args={[undefined, undefined, all.length]}
-      castShadow
-      onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.instanceId != null) onPick(all[e.instanceId].c); }}
-      onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (e.instanceId != null) onHover(all[e.instanceId].c); }}
-      onPointerOut={() => onHover(null)}
-    >
-      <boxGeometry args={[0.55, 1, 0.16]} />
-      <meshStandardMaterial roughness={0.85} metalness={0.05} />
-    </instancedMesh>
+    <group visible={visible}>
+      <instancedMesh
+        ref={stone}
+        args={[stoneGeo, undefined, n]}
+        castShadow={!ghost && !lite}
+        receiveShadow={!lite}
+        onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.instanceId != null && visible) onPick(graves[e.instanceId]); }}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (e.instanceId != null && visible) { onHover(graves[e.instanceId]); document.body.style.cursor = 'pointer'; } }}
+        onPointerOut={() => { onHover(null); document.body.style.cursor = ''; }}
+      >
+        {ghost ? (
+          <meshStandardMaterial color="#c9d4ff" emissive={color} emissiveIntensity={0.9} transparent opacity={0.3} depthWrite={false} />
+        ) : (
+          <>
+            <meshStandardMaterial attach="material-0" map={tex.face} bumpMap={tex.face} bumpScale={1.2} color={tint} roughness={0.95} emissive={color} emissiveIntensity={0.03} />
+            <meshStandardMaterial attach="material-1" map={tex.side} color={tint} roughness={0.95} />
+          </>
+        )}
+      </instancedMesh>
+      <instancedMesh ref={plinth} args={[undefined, undefined, n]} castShadow={!lite} receiveShadow={!lite} raycast={() => null}>
+        <boxGeometry args={[STONE_W + 0.2, PLINTH_H, 0.32]} />
+        <meshStandardMaterial map={tex.side} color="#8d8f8e" roughness={1} transparent={ghost} opacity={ghost ? 0.35 : 1} />
+      </instancedMesh>
+      <instancedMesh ref={mound} args={[undefined, undefined, n]} receiveShadow={!lite} raycast={() => null}>
+        <boxGeometry args={[0.6, 0.1, 0.95]} />
+        <meshStandardMaterial map={tex.soil} color="#8a7258" roughness={1} />
+      </instancedMesh>
+      <instancedMesh ref={candle} args={[undefined, undefined, n]} raycast={() => null}>
+        <sphereGeometry args={[0.04, 8, 6]} />
+        <meshBasicMaterial ref={flame} color={color} transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </instancedMesh>
+    </group>
   );
 }
 
-// The living: small lights drifting over their launchpad, not yet buried.
+function Graves({ city, hidden, lite, onPick, onHover }: {
+  city: City; hidden: Set<Cause>; lite: boolean; onPick: (g: Grave) => void; onHover: (g: Grave | null) => void;
+}) {
+  const face = useTexture('/art/face.jpg', setupFace);
+  const side = useTexture('/art/granite.jpg', setupSide);
+  // A separate instance of the ground texture with its own tiling for the mounds.
+  const soil = useTexture('/art/ground.jpg?soil', setupSoil);
+  const tex = useMemo(() => ({ face, side, soil }), [face, side, soil]);
+  const byCause = useMemo(() => {
+    const out = Object.fromEntries(CAUSES.map((c) => [c, [] as Grave[]])) as Record<Cause, Grave[]>;
+    city.graves.forEach((g) => out[g.c.cause].push(g));
+    return out;
+  }, [city]);
+  return (
+    <>
+      {CAUSES.map((c) => (
+        <CauseGraves key={c} cause={c} graves={byCause[c]} tex={tex} lite={lite} visible={!hidden.has(c)} onPick={onPick} onHover={onHover} />
+      ))}
+    </>
+  );
+}
+
+// Ground, horizon, trees and mist: the graveyard around the graves.
+function Surroundings({ city, span, lite }: { city: City; span: number; lite: boolean }) {
+  const ground = useTexture('/art/ground.jpg', setupGround);
+  const horizon = useTexture('/art/horizon.jpg', setupHorizon);
+  const tree = useTexture('/art/tree.jpg', setupTree);
+  const mist = useTexture('/art/mist.jpg', setupMist);
+  const mistMat = useRef<THREE.MeshBasicMaterial>(null);
+  const mistMat2 = useRef<THREE.MeshBasicMaterial>(null);
+
+  // Drift the mist by moving the meshes, not the shared texture.
+  const mistA = useRef<THREE.Mesh>(null);
+  const mistB = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    if (mistA.current) { mistA.current.position.x = Math.sin(t * 0.02) * 6; mistA.current.position.z = Math.cos(t * 0.017) * 6; }
+    if (mistB.current) { mistB.current.position.x = Math.cos(t * 0.015) * 8; mistB.current.rotation.z = t * 0.003; }
+    if (mistMat.current) mistMat.current.opacity = 0.15 + Math.sin(t * 0.2) * 0.03;
+    if (mistMat2.current) mistMat2.current.opacity = 0.08 + Math.cos(t * 0.15) * 0.02;
+  });
+
+  // Dead trees: a ring around each plot, plus a scattered forest beyond the city.
+  const trees = useRef<THREE.InstancedMesh>(null);
+  const treeGeo = useMemo(() => treeGeometry(), []);
+  const placements = useMemo(() => {
+    const r = rng(7);
+    const out: { x: number; z: number; s: number; yaw: number }[] = [];
+    city.districts.forEach((d) => {
+      const count = Math.round((d.radius + 3) * (lite ? 0.6 : 1.1));
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2 + r() * 0.3;
+        if (gateClear(a, 0.35)) continue;
+        const rad = d.radius + 3.2 + r() * 2.5;
+        out.push({ x: d.x + Math.cos(a) * rad, z: d.z + Math.sin(a) * rad, s: 2.5 + r() * 3, yaw: r() * Math.PI });
+      }
+    });
+    const forest = lite ? 120 : 320;
+    for (let i = 0; i < forest; i++) {
+      const a = r() * Math.PI * 2;
+      const rad = span + 8 + r() * 90;
+      out.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad, s: 4 + r() * 6, yaw: r() * Math.PI });
+    }
+    return out;
+  }, [city, span, lite]);
+
+  useLayoutEffect(() => {
+    const mesh = trees.current;
+    if (!mesh) return;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    placements.forEach((p, k) => {
+      m.compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.yaw), new THREE.Vector3(p.s, p.s, p.s));
+      mesh.setMatrixAt(k, m);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [placements]);
+
+  return (
+    <>
+      <mesh rotation-x={-Math.PI / 2} receiveShadow={!lite}>
+        <planeGeometry args={[700, 700]} />
+        <meshStandardMaterial map={ground} color="#8f9a86" roughness={1} />
+      </mesh>
+      <mesh position-y={30}>
+        <cylinderGeometry args={[330, 330, 120, 64, 1, true]} />
+        <meshBasicMaterial map={horizon} side={THREE.BackSide} fog={false} toneMapped={false} />
+      </mesh>
+      <instancedMesh ref={trees} args={[treeGeo, undefined, placements.length]} raycast={() => null}>
+        <meshBasicMaterial color="#0a0f0d" alphaMap={tree} alphaTest={0.45} side={THREE.DoubleSide} />
+      </instancedMesh>
+      <mesh ref={mistA} rotation-x={-Math.PI / 2} position-y={0.45} raycast={() => null}>
+        <planeGeometry args={[span * 3, span * 3]} />
+        <meshBasicMaterial ref={mistMat} color="#9fb4c0" alphaMap={mist} transparent opacity={0.15} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+      {!lite && (
+        <mesh ref={mistB} rotation-x={-Math.PI / 2} position-y={1.3} raycast={() => null}>
+          <planeGeometry args={[span * 3, span * 3]} />
+          <meshBasicMaterial ref={mistMat2} color="#8aa3b3" alphaMap={mist} transparent opacity={0.08} depthWrite={false} blending={THREE.AdditiveBlending} />
+        </mesh>
+      )}
+    </>
+  );
+}
+
+// Each launchpad is a fenced plot with a stone path, a gate and two lanterns.
+function Plots({ districts, lite, onDistrict }: { districts: District[]; lite: boolean; onDistrict: (d: District) => void }) {
+  const posts = useRef<THREE.InstancedMesh>(null);
+  const fence = useMemo(() => {
+    const out: { x: number; z: number }[] = [];
+    districts.forEach((d) => {
+      const r = d.radius + 2.2;
+      const n = Math.round((2 * Math.PI * r) / 0.45);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        if (gateClear(a, 1.1 / r)) continue;
+        out.push({ x: d.x + Math.cos(a) * r, z: d.z + Math.sin(a) * r });
+      }
+    });
+    return out;
+  }, [districts]);
+
+  useLayoutEffect(() => {
+    const mesh = posts.current;
+    if (!mesh) return;
+    const m = new THREE.Matrix4();
+    fence.forEach((p, k) => { m.makeTranslation(p.x, 0.45, p.z); mesh.setMatrixAt(k, m); });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [fence]);
+
+  return (
+    <>
+      <instancedMesh ref={posts} args={[undefined, undefined, fence.length]} castShadow={!lite} raycast={() => null}>
+        <boxGeometry args={[0.04, 0.9, 0.04]} />
+        <meshStandardMaterial color="#1c1f22" metalness={0.7} roughness={0.5} />
+      </instancedMesh>
+      {districts.map((d, i) => {
+        const r = d.radius + 2.2;
+        const gap = 1.1 / r;
+        return (
+          <group key={d.dex} position={[d.x, 0, d.z]}>
+            <mesh rotation-x={-Math.PI / 2} position-y={0.012} receiveShadow={!lite}>
+              <circleGeometry args={[d.radius + 1, 64]} />
+              <meshStandardMaterial color="#15130f" roughness={1} transparent opacity={0.55} />
+            </mesh>
+            <mesh rotation-x={-Math.PI / 2} position-y={0.02} receiveShadow={!lite}>
+              <ringGeometry args={[d.radius + 1.1, d.radius + 1.8, 96]} />
+              <meshStandardMaterial color="#3d3f3c" roughness={1} />
+            </mesh>
+            {[0.3, 0.8].map((y) => (
+              <mesh key={y} position-y={y} rotation-x={-Math.PI / 2} rotation-z={Math.PI / 2 + gap}>
+                <torusGeometry args={[r, 0.015, 4, 128, Math.PI * 2 - gap * 2]} />
+                <meshStandardMaterial color="#1c1f22" metalness={0.7} roughness={0.5} />
+              </mesh>
+            ))}
+            {[-1, 1].map((side) => (
+              <group key={side} position={[side * 0.95, 0, r]}>
+                <mesh position-y={0.8} castShadow={!lite}>
+                  <boxGeometry args={[0.1, 1.6, 0.1]} />
+                  <meshStandardMaterial color="#1c1f22" metalness={0.6} roughness={0.5} />
+                </mesh>
+                <mesh position-y={1.7}>
+                  <boxGeometry args={[0.2, 0.25, 0.2]} />
+                  <meshBasicMaterial color="#ffcf7a" toneMapped={false} />
+                </mesh>
+                {/* Real lights only on the biggest plots, to keep phones smooth. */}
+                {i < (lite ? 2 : 6) && side === 1 && <pointLight position-y={1.8} color="#ffb85c" intensity={8} distance={9} decay={1.6} />}
+              </group>
+            ))}
+            <Suspense fallback={null}>
+              <Billboard position={[0, 2.6, r + 0.4]}>
+                <Text
+                  fontSize={0.7}
+                  color="#e4e4e7"
+                  anchorX="center"
+                  anchorY="middle"
+                  outlineWidth={0.035}
+                  outlineColor="#000"
+                  onClick={(e) => { e.stopPropagation(); onDistrict(d); }}
+                  onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+                  onPointerOut={() => { document.body.style.cursor = ''; }}
+                >
+                  {d.dex}
+                </Text>
+                <Text position={[0, -0.6, 0]} fontSize={0.34} color="#a1a1aa" anchorX="center" anchorY="middle" outlineWidth={0.02} outlineColor="#000">
+                  {`${d.corpses.length} graves here · ${d.births} born`}
+                </Text>
+              </Billboard>
+            </Suspense>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+// A glowing ring and light at the grave being looked at.
+function Marker({ grave, strong }: { grave: Grave | null; strong: boolean }) {
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (ring.current) ring.current.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * 0.08);
+  });
+  if (!grave) return null;
+  const color = CAUSE_COLOR[grave.c.cause];
+  return (
+    <group position={[grave.x, 0, grave.z]}>
+      <mesh ref={ring} rotation-x={-Math.PI / 2} position-y={0.05}>
+        <ringGeometry args={[0.75, strong ? 0.95 : 0.85, 48]} />
+        <meshBasicMaterial color={color} transparent opacity={strong ? 0.9 : 0.55} toneMapped={false} />
+      </mesh>
+      <pointLight position={[0, grave.h + 0.8, 0.8]} color={strong ? '#fff4e0' : color} intensity={strong ? 7 : 3} distance={5} />
+      {strong && <Sparkles count={24} scale={[1.2, grave.h + 1.2, 1.2]} position-y={(grave.h + 1.2) / 2} size={3} speed={0.5} color={color} />}
+    </group>
+  );
+}
+
+// The living: lights drifting over their launchpad, not yet buried.
 function Souls({ districts }: { districts: District[] }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const seeds = useMemo(() => districts.flatMap((d) => d.living.map(() => ({
-    d, a: Math.random() * Math.PI * 2, r: Math.random() * (d.radius + 1.5), y: 2 + Math.random() * 4, s: 0.2 + Math.random() * 0.5,
-  }))), [districts]);
+  const seeds = useMemo(() => {
+    const r = rng(11);
+    return districts.flatMap((d) => d.living.map(() => ({
+      d, a: r() * Math.PI * 2, r: r() * (d.radius + 1.5), y: 2.5 + r() * 4, s: 0.2 + r() * 0.5,
+    })));
+  }, [districts]);
   const m = useMemo(() => new THREE.Matrix4(), []);
 
   useFrame(({ clock }) => {
@@ -115,56 +407,79 @@ function Souls({ districts }: { districts: District[] }) {
   if (!seeds.length) return null;
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, seeds.length]} raycast={() => null}>
-      <sphereGeometry args={[0.07, 8, 8]} />
-      <meshBasicMaterial color="#9ef0c9" transparent opacity={0.75} toneMapped={false} />
+      <sphereGeometry args={[0.08, 8, 8]} />
+      <meshBasicMaterial color="#9ef0c9" transparent opacity={0.85} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
     </instancedMesh>
   );
 }
 
-function Plots({ districts }: { districts: District[] }) {
-  return (
-    <>
-      {districts.map((d) => (
-        <group key={d.dex} position={[d.x, 0, d.z]}>
-          <mesh rotation-x={-Math.PI / 2} position-y={0.01} receiveShadow>
-            <circleGeometry args={[d.radius + 1, 48]} />
-            <meshStandardMaterial color="#1a1d1b" roughness={1} />
-          </mesh>
-          <Suspense fallback={null}>
-          <Billboard position={[0, 0.6, d.radius + 1.8]}>
-            <Text fontSize={0.55} color="#a1a1aa" anchorX="center" anchorY="middle" outlineWidth={0.03} outlineColor="#000">
-              {`${d.dex} · ${d.corpses.length} dead / ${d.births}`}
-            </Text>
-          </Billboard>
-          </Suspense>
-        </group>
-      ))}
-    </>
-  );
+// Glides the camera and orbit target to a focus point, then hands control back.
+function CameraRig({ focus }: { focus: Focus | null }) {
+  const goal = useRef<{ target: THREE.Vector3; pos: THREE.Vector3 } | null>(null);
+  const seen = useRef<number>(-1);
+
+  // Read controls and camera from the frame state: three.js objects are mutated imperatively here.
+  useFrame((state, dt) => {
+    const controls = state.controls as unknown as OrbitControlsImpl | null;
+    const camera = state.camera;
+    if (!controls) return;
+    if (focus && focus.key !== seen.current) {
+      seen.current = focus.key;
+      const target = new THREE.Vector3(focus.x, focus.y ?? 0.8, focus.z);
+      const dir = camera.position.clone().sub(controls.target).setY(0);
+      if (dir.lengthSq() < 0.01) dir.set(1, 0, 1);
+      dir.normalize();
+      const pos = target.clone().add(dir.multiplyScalar(focus.dist)).setY(target.y + focus.dist * (focus.pitch ?? 0.6));
+      goal.current = { target, pos };
+      controls.autoRotate = false;
+    }
+    const g = goal.current;
+    if (!g) return;
+    const k = 1 - Math.pow(0.02, dt);
+    controls.target.lerp(g.target, k);
+    camera.position.lerp(g.pos, k);
+    controls.update();
+    if (camera.position.distanceTo(g.pos) < 0.05) goal.current = null;
+  });
+  return null;
 }
 
-function CityScene({ data, onPick, onHover }: {
-  data: Necropolis;
-  onPick: (c: Corpse) => void;
-  onHover: (c: Corpse | null) => void;
+function CityScene({ city, hidden, selected, hovered, focus, onPick, onHover, onDistrict }: {
+  city: City;
+  hidden: Set<Cause>;
+  selected: Grave | null;
+  hovered: Grave | null;
+  focus: Focus | null;
+  onPick: (g: Grave) => void;
+  onHover: (g: Grave | null) => void;
+  onDistrict: (d: District) => void;
 }) {
-  const districts = useMemo(() => layout(data), [data]);
+  const lite = useMemo(() => isLite(), []);
+  const span = useMemo(() => Math.max(30, ...city.districts.map((d) => Math.hypot(d.x, d.z) + d.radius)), [city]);
   return (
-    <Canvas shadows camera={{ position: [28, 22, 28], fov: 45 }} dpr={[1, 2]}>
-      <color attach="background" args={['#07090a']} />
-      <fog attach="fog" args={['#07090a', 30, 110]} />
-      <ambientLight intensity={0.25} />
-      <hemisphereLight args={['#8fa3b8', '#0b0d0c', 0.35]} />
-      <directionalLight position={[-20, 30, 10]} intensity={1.1} color="#c9d6ff" castShadow shadow-mapSize={[2048, 2048]} />
-      <Stars radius={150} depth={40} count={2500} factor={3} fade speed={0.3} />
-      <mesh rotation-x={-Math.PI / 2} receiveShadow>
-        <planeGeometry args={[400, 400]} />
-        <meshStandardMaterial color="#0d0f0e" roughness={1} />
+    <Canvas shadows={!lite} camera={{ position: [span * 1.6, span * 1.3, span * 1.6], fov: lite ? 55 : 45, far: 1200 }} dpr={lite ? [1, 1.5] : [1, 2]}>
+      <color attach="background" args={['#101c22']} />
+      <fog attach="fog" args={['#13222a', 35, lite ? 160 : 210]} />
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={['#9db6d4', '#2a2418', 0.8]} />
+      <directionalLight position={[-40, 50, -50]} intensity={1.7} color="#cfdcfa" castShadow={!lite}
+        shadow-mapSize={[2048, 2048]} shadow-camera-left={-70} shadow-camera-right={70} shadow-camera-top={70} shadow-camera-bottom={-70} shadow-bias={-0.0005} />
+      <mesh position={[-120, 95, -170]}>
+        <sphereGeometry args={[7, 32, 32]} />
+        <meshBasicMaterial color="#eef3ff" toneMapped={false} fog={false} />
       </mesh>
-      <Plots districts={districts} />
-      <Tombstones districts={districts} onPick={onPick} onHover={onHover} />
-      <Souls districts={districts} />
-      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.15} minDistance={6} maxDistance={140} autoRotate autoRotateSpeed={0.25} />
+      <Stars radius={260} depth={40} count={lite ? 1200 : 2500} factor={4} fade speed={0.3} />
+      <Suspense fallback={null}>
+        <Surroundings city={city} span={span} lite={lite} />
+        <Graves city={city} hidden={hidden} lite={lite} onPick={onPick} onHover={onHover} />
+      </Suspense>
+      <Plots districts={city.districts} lite={lite} onDistrict={onDistrict} />
+      <Sparkles count={lite ? 60 : 160} scale={[span * 2, 2, span * 2]} position-y={0.9} size={2.5} speed={0.25} opacity={0.5} color="#d8f7c4" />
+      <Marker grave={selected} strong />
+      {hovered && hovered !== selected && <Marker grave={hovered} strong={false} />}
+      <Souls districts={city.districts} />
+      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.1} minDistance={2.5} maxDistance={180} autoRotate autoRotateSpeed={0.25} />
+      <CameraRig focus={focus} />
     </Canvas>
   );
 }

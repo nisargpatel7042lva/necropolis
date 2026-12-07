@@ -70,10 +70,10 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
   const v = verdict(res?.ghost_score ?? null);
 
   return (
-    <main className="min-h-dvh bg-[#07090a] px-5 py-8 text-zinc-200">
+    <main className="min-h-dvh bg-[#07090a] px-4 py-6 text-zinc-200 sm:px-5 sm:py-8">
       <div className="mx-auto max-w-2xl">
-        <Link href="/" className="font-mono text-xs text-zinc-500 hover:text-zinc-300">← back to the city</Link>
-        <h1 className="mt-4 font-serif text-4xl text-zinc-100">Séance</h1>
+        <div className="flex gap-4 font-mono text-xs text-zinc-500"><Link href="/" className="hover:text-zinc-300">← Necropolis</Link><Link href="/city" className="hover:text-zinc-300">The graveyard</Link></div>
+        <h1 className="mt-4 font-serif text-5xl font-semibold text-zinc-50">Séance</h1>
         <p className="mt-2 text-zinc-400">
           Paste a Solana token address. We find the tokens in our graveyard that looked most like it, and tell you what happened to them.
         </p>
@@ -132,12 +132,12 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
               <h2 className="font-serif text-xl text-zinc-100">Its closest relatives</h2>
               <ul className="mt-3 divide-y divide-zinc-800 rounded-xl border border-zinc-800">
                 {res.neighbours.map((n) => (
-                  <li key={n.pool} className="flex items-center gap-3 p-3 text-sm">
+                  <li key={n.pool} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
                     <span className="inline-block h-4 w-2.5 rounded-sm" style={{ background: n.dead && n.cause ? CAUSE_COLOR[n.cause] : '#9ef0c9' }} />
                     <a href={`https://www.geckoterminal.com/solana/pools/${n.pool}`} target="_blank" rel="noreferrer" className="font-medium text-zinc-100 hover:underline">{n.symbol}</a>
                     <span className="text-xs text-zinc-500">{n.dex}</span>
-                    <span className="ml-auto font-mono text-xs text-zinc-400">{usd(n.birth_fdv)} → peak {usd(n.peak_fdv)}</span>
-                    <span className={`w-28 text-right text-xs ${n.dead ? 'text-red-300' : 'text-emerald-300'}`}>
+                    <span className="order-last w-full pl-5 font-mono text-xs text-zinc-500 sm:order-none sm:ml-auto sm:w-auto sm:pl-0 sm:text-zinc-400">{usd(n.birth_fdv)} → peak {usd(n.peak_fdv)}</span>
+                    <span className={`ml-auto text-right text-xs sm:ml-0 sm:w-28 ${n.dead ? 'text-red-300' : 'text-emerald-300'}`}>
                       {n.dead && n.cause ? `${CAUSE_LABEL[n.cause]} <${n.died_by}` : 'alive'}
                     </span>
                   </li>

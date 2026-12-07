@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useConnect, useDisconnect, useWallets, type UiWallet, type UiWalletAccount } from '@wallet-standard/react';
 import { useSignTransaction } from '@solana/react';
 import { getBase64Decoder, getBase64Encoder } from '@solana/kit';
@@ -13,6 +13,15 @@ import { getBase64Decoder, getBase64Encoder } from '@solana/kit';
 const CLUSTER = process.env.NEXT_PUBLIC_SOLANA_CLUSTER === 'mainnet-beta' ? 'mainnet-beta' : 'devnet';
 const CHAIN = CLUSTER === 'mainnet-beta' ? 'solana:mainnet' : 'solana:devnet';
 const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}${CLUSTER === 'devnet' ? '?cluster=devnet' : ''}`;
+
+// Read after mount: whether this is a phone, and the page URL for wallet deep links.
+const noop = () => () => {};
+function useClientInfo() {
+  const mobile = useSyncExternalStore(noop, () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent), () => false);
+  const here = useSyncExternalStore(noop, () => window.location.href, () => '');
+  const origin = useSyncExternalStore(noop, () => window.location.origin, () => '');
+  return { mobile, here, origin };
+}
 
 const canPay = (w: UiWallet) =>
   w.features.includes('standard:connect') && w.features.includes('solana:signTransaction');
@@ -119,6 +128,7 @@ export default function PayRespects({ mint, symbol }: { mint: string; symbol: st
   const [count, setCount] = useState<number | null>(null);
   const [paid, setPaid] = useState<{ sig: string; message: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const { mobile, here, origin } = useClientInfo();
 
   const refresh = useCallback(async () => {
     const r = await fetch(`/api/respects?mint=${mint}`).then((x) => x.json()).catch(() => null);
@@ -147,7 +157,13 @@ export default function PayRespects({ mint, symbol }: { mint: string; symbol: st
   }
 
   async function copyBlink() {
-    await navigator.clipboard.writeText(`solana-action:${window.location.origin}/api/actions/grave/${mint}`);
+    const blink = `solana-action:${window.location.origin}/api/actions/grave/${mint}`;
+    // Phones: use the native share sheet so the grave can go straight to X or Telegram.
+    if (mobile && navigator.share) {
+      await navigator.share({ title: `${symbol} · Necropolis`, text: `The séance for ${symbol}`, url: `${window.location.origin}/grave/${mint}` }).catch(() => {});
+      return;
+    }
+    await navigator.clipboard.writeText(blink);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
@@ -179,13 +195,22 @@ export default function PayRespects({ mint, symbol }: { mint: string; symbol: st
             <span className="text-sm text-zinc-400">Connect:</span>
             {wallets.map((w) => <WalletChoice key={w.name} wallet={w} onAccount={(account, wallet) => setPicked({ account, wallet })} />)}
           </>
+        ) : mobile ? (
+          // Phone browsers have no wallet extension: reopen this page inside the wallet app's browser.
+          <div className="flex flex-col gap-2">
+            <span className="text-sm text-zinc-400">On your phone? Open this page in your wallet app to pay respects:</span>
+            <div className="flex gap-2">
+              <a className="rounded-md bg-[#ab9ff2] px-3 py-2 text-sm font-medium text-black" href={`https://phantom.app/ul/browse/${encodeURIComponent(here)}?ref=${encodeURIComponent(origin)}`}>Open in Phantom</a>
+              <a className="rounded-md bg-[#fc7227] px-3 py-2 text-sm font-medium text-black" href={`https://solflare.com/ul/v1/browse/${encodeURIComponent(here)}?ref=${encodeURIComponent(origin)}`}>Open in Solflare</a>
+            </div>
+          </div>
         ) : (
           <span className="text-sm text-zinc-400">
             No Solana wallet found in this browser. Install <a className="underline" href="https://phantom.com" target="_blank" rel="noreferrer">Phantom</a> or <a className="underline" href="https://solflare.com" target="_blank" rel="noreferrer">Solflare</a> to pay respects.
           </span>
         )}
         <button onClick={copyBlink} className="ml-auto text-xs text-zinc-500 hover:text-zinc-300" title="Solana Action URL for any blink client">
-          {copied ? 'Copied' : 'Copy Blink URL'}
+          {copied ? 'Copied' : mobile ? 'Share this grave' : 'Copy Blink URL'}
         </button>
       </div>
 

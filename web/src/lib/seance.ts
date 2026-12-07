@@ -35,7 +35,7 @@ const K = 25;
 let corpus: { at: number; data: Necropolis } | null = null;
 async function loadCorpus(): Promise<Necropolis> {
   if (corpus && Date.now() - corpus.at < 60_000) return corpus.data;
-  const raw = await fs.readFile(path.join(process.cwd(), 'public', 'necropolis.json'), 'utf8');
+  const raw = await fs.readFile(path.join(process.cwd(), 'corpus', 'corpus.json'), 'utf8');
   corpus = { at: Date.now(), data: JSON.parse(raw) };
   return corpus.data;
 }

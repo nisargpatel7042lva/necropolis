@@ -37,6 +37,9 @@ export interface Necropolis {
   launchpads: Record<string, Launchpad>;
   corpses: Corpse[];
   living: Living[];
+  // Browser snapshot only: full per-cause counts and how many graves were sampled.
+  cause_counts?: Partial<Record<Cause, number>>;
+  shown?: number;
 }
 
 export const CAUSE_LABEL: Record<Cause, string> = {
@@ -53,4 +56,22 @@ export const CAUSE_COLOR: Record<Cause, string> = {
   stillborn: '#8b8d98',
   slow_bleed: '#7c66dc',
   vanished: '#3e63dd',
+};
+
+// AI-generated art for each cause of death (public/art).
+export const CAUSE_ART: Record<Cause, string> = {
+  rug: '/art/rug.webp',
+  pump_and_dump: '/art/pump_and_dump.webp',
+  stillborn: '/art/stillborn.webp',
+  slow_bleed: '/art/slow_bleed.webp',
+  vanished: '/art/vanished.webp',
+};
+
+// Plain-language meaning of each cause, matching the rules in scripts/build-data.mjs.
+export const CAUSE_BLURB: Record<Cause, string> = {
+  rug: 'Over 90% of the liquidity was pulled out. Holders were left with nothing to sell into.',
+  pump_and_dump: 'Value shot to 3x or more, then trading stopped. Early buyers sold to late ones.',
+  stillborn: 'Never took off. It died within 1.5x of its launch value.',
+  slow_bleed: 'Rose a little, then faded until nobody traded it anymore.',
+  vanished: 'The pool disappeared from the market entirely.',
 };
