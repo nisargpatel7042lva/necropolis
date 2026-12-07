@@ -4,10 +4,12 @@ import path from 'node:path';
 import { cg } from './coingecko';
 import type { Cause, Corpse, Living, Necropolis } from './types';
 
-// Ghost score v0: k-nearest neighbours over tokens whose fate we have seen.
-// Features: launchpad, starting value (log), creator holding %.
-// v1 adds holder concentration, first-hour buy/sell flow and reserve once the
-// Analyst key backfills them.
+// Ghost score (Séance+): k-nearest neighbours over tokens whose fate we have seen.
+// Features: launchpad, value (log), first-hour volume (log), traders (log),
+// share of trades that were sells, and creator holding % when both sides have it.
+// Backtested walk-forward on our own crawl: AUC 0.77 at 6h, against 0.56 for
+// value + launchpad alone (docs/backtest.md). The weights below are the ones
+// that backtest used; change them only with a new backtest.
 
 interface PoolAttr {
   address: string;
@@ -16,7 +18,10 @@ interface PoolAttr {
   fdv_usd: string | null;
   reserve_in_usd: string | null;
   volume_usd: { h1: string; h24: string };
-  transactions: { h1: { buys: number; sells: number }; h24: { buys: number; sells: number } };
+  transactions: {
+    h1: { buys: number; sells: number };
+    h24: { buys: number; sells: number; buyers?: number; sellers?: number; unique_traders?: number };
+  };
 }
 interface PoolRes { data: { attributes: PoolAttr; relationships: { dex: { data: { id: string } } } }[] }
 interface InfoRes {
@@ -47,11 +52,13 @@ export interface SeanceResult {
   subject: {
     mint: string; name: string; symbol: string; image: string | null; dex: string; pool: string;
     created_at: string; age_hours: number; fdv_usd: number | null; reserve_usd: number | null;
-    vol_h1: number | null; vol_h24: number | null; buys_h24: number; sells_h24: number;
+    vol_h1: number | null; vol_h24: number | null; buys_h24: number; sells_h24: number; traders_h24: number | null;
     mint_authority: string | null; freeze_authority: string | null; dev_pct: number | null;
     holders: number | null; top10_pct: number | null; gt_score: number | null;
   };
   ghost_score: number | null;
+  // Neighbours are matched on how they looked at launch, so the score is sharpest for new tokens.
+  basis: 'launch' | 'now_vs_launch';
   sample: { k: number; dead: number; corpus: number };
   neighbours: {
     symbol: string; name: string; dex: string; pool: string; born: string;
@@ -98,6 +105,8 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
     vol_h24: num(a.volume_usd?.h24),
     buys_h24: a.transactions?.h24?.buys ?? 0,
     sells_h24: a.transactions?.h24?.sells ?? 0,
+    traders_h24: a.transactions?.h24?.unique_traders
+      ?? (a.transactions?.h24?.buyers != null ? a.transactions.h24.buyers + (a.transactions.h24.sellers ?? 0) : null),
     mint_authority: ia?.mint_authority ?? null,
     freeze_authority: ia?.freeze_authority ?? null,
     dev_pct: num(ia?.developer_holding_percentage),
@@ -107,16 +116,26 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
   };
 
   const data = await loadCorpus();
-  // Only tokens we have rechecked at least once have a known fate.
+  // The question is "dead within 6 hours?", the horizon the backtest validated.
+  // Only tokens that reached their 6h check count, dead or alive: letting in
+  // early deaths before their survivors are known would tilt every score up.
   type Known = (Corpse | Living) & { dead: boolean };
+  const LATE = new Set(['6h', '24h', '72h', '7d']);
   const known: Known[] = [
-    ...data.corpses.map((c) => ({ ...c, dead: true })),
-    ...data.living.filter((l) => l.last_check !== 'birth').map((l) => ({ ...l, dead: false })),
+    ...data.corpses.filter((c) => LATE.has(c.last_check ?? '')).map((c) => ({ ...c, dead: c.died_by === '1h' || c.died_by === '6h' })),
+    ...data.living.filter((l) => LATE.has(l.last_check)).map((l) => ({ ...l, dead: false })),
   ].filter((t) => t.token !== mint);
 
+  const vol = (v: number | null | undefined) => Math.log10(1 + (v ?? 0));
+  const share = (buys: number | null | undefined, sells: number | null | undefined) =>
+    (buys ?? 0) + (sells ?? 0) > 0 ? (sells ?? 0) / ((buys ?? 0) + (sells ?? 0)) : 0.5;
+  const me = { vol: vol(subject.vol_h1), traders: vol(subject.traders_h24), sells: share(subject.buys_h24, subject.sells_h24) };
   const dist = (t: Known) => {
     let d = Math.abs(lg(t.birth_fdv) - lg(subject.fdv_usd));
     if (t.dex !== subject.dex) d += 0.8;
+    d += Math.abs(vol(t.birth_vol_h1) - me.vol) * 0.5;
+    d += Math.abs(vol(t.birth_traders) - me.traders) * 0.8;
+    d += Math.abs(share(t.birth_buys, t.birth_sells) - me.sells);
     if (t.dev_pct != null && subject.dev_pct != null) d += Math.abs(t.dev_pct - subject.dev_pct) / 25;
     return d;
   };
@@ -134,11 +153,12 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
   return {
     subject,
     ghost_score: nearest.length ? dead / nearest.length : null,
+    basis: subject.age_hours <= 1 ? 'launch' : 'now_vs_launch',
     sample: { k: nearest.length, dead, corpus: known.length },
     neighbours: nearest.slice(0, 8).map(({ t, d }) => ({
       symbol: t.symbol, name: t.name, dex: t.dex, pool: t.pool, born: t.born,
       birth_fdv: t.birth_fdv, peak_fdv: t.peak_fdv, dead: t.dead,
-      cause: 'cause' in t ? t.cause : null, died_by: 'died_by' in t ? t.died_by : null,
+      cause: t.dead && 'cause' in t ? t.cause : null, died_by: 'died_by' in t ? t.died_by : null,
       distance: Number(d.toFixed(3)),
     })),
     flags,

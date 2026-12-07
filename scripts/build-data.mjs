@@ -71,10 +71,12 @@ for (const e of byPool.values()) {
     dex: b.dex, born: b.created_at, birth_fdv: b.fdv_usd, peak_fdv: peakFdv, image: t?.image ?? null,
     dev_pct: t?.dev_pct ?? null, top10_pct: t?.top10_pct ?? null, holders: t?.holders ?? null,
     mint_authority: t?.mint_authority ?? null, socials: t?.socials ?? null,
+    birth_vol_h1: b.vol_h1 ?? null, birth_traders: b.traders_h24 ?? null,
+    birth_buys: b.buys_h24 ?? 0, birth_sells: b.sells_h24 ?? 0,
   };
   if (diedAt) {
     const lastLabel = [...LABELS].reverse().find((l) => e.checks[l]);
-    corpses.push({ ...base, died_by: diedAt, cause: causeOfDeath(e, peakFdv, peakReserve, e.checks[lastLabel]) });
+    corpses.push({ ...base, died_by: diedAt, last_check: lastLabel, cause: causeOfDeath(e, peakFdv, peakReserve, e.checks[lastLabel]) });
   } else {
     const lastLabel = [...LABELS].reverse().find((l) => e.checks[l]) ?? 'birth';
     living.push({ ...base, last_check: lastLabel });
@@ -87,8 +89,8 @@ const out = {
   totals: { births: births.length, corpses: corpses.length, living: living.length, checks: checks.length },
   launchpads: pads,
   corpses: corpses.sort((a, z) => (z.peak_fdv ?? 0) - (a.peak_fdv ?? 0)),
-  // Newest first, capped so the file stays small.
-  living: living.sort((a, z) => Date.parse(z.born) - Date.parse(a.born)).slice(0, 1500),
+  // Newest first. Every survivor stays: the séance needs them as much as the dead.
+  living: living.sort((a, z) => Date.parse(z.born) - Date.parse(a.born)),
 };
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(out));

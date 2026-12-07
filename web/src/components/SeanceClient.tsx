@@ -17,6 +17,7 @@ interface Result {
     buys_h24: number; sells_h24: number; holders: number | null;
   };
   ghost_score: number | null;
+  basis: 'launch' | 'now_vs_launch';
   sample: { k: number; dead: number; corpus: number };
   neighbours: Neighbour[];
   flags: string[];
@@ -112,8 +113,15 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
               <p className={`mt-4 font-serif text-lg ${v.tone}`}>{v.text}</p>
               {res.ghost_score != null && (
                 <p className="mt-1 text-sm text-zinc-400">
-                  Of the {res.sample.k} tokens in our graveyard most like this one, {res.sample.dead} are dead.
-                  We compared against {res.sample.corpus.toLocaleString()} Solana tokens whose fate we have watched.
+                  Of the {res.sample.k} tokens in our graveyard most like this one, {res.sample.dead} were dead within 6 hours of launch.
+                  We compared against {res.sample.corpus.toLocaleString()} Solana tokens whose fate we have watched,
+                  matching on value, launchpad and how the first trades went.
+                  {res.basis === 'now_vs_launch' && (
+                    <span className="mt-1 block text-zinc-500">
+                      This token is {res.subject.age_hours < 48 ? `${Math.round(res.subject.age_hours)} hours` : `${Math.round(res.subject.age_hours / 24)} days`} old,
+                      so we compare its trading today with other tokens&apos; first hour. The score is sharpest for tokens under an hour old.
+                    </span>
+                  )}
                 </p>
               )}
               <div className="mt-4 grid grid-cols-3 gap-2 font-mono text-xs">
@@ -138,7 +146,7 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
                     <span className="text-xs text-zinc-500">{n.dex}</span>
                     <span className="order-last w-full pl-5 font-mono text-xs text-zinc-500 sm:order-none sm:ml-auto sm:w-auto sm:pl-0 sm:text-zinc-400">{usd(n.birth_fdv)} → peak {usd(n.peak_fdv)}</span>
                     <span className={`ml-auto text-right text-xs sm:ml-0 sm:w-28 ${n.dead ? 'text-red-300' : 'text-emerald-300'}`}>
-                      {n.dead && n.cause ? `${CAUSE_LABEL[n.cause]} <${n.died_by}` : 'alive'}
+                      {n.dead && n.cause ? `${CAUSE_LABEL[n.cause]} <${n.died_by}` : n.died_by ? `alive at 6h, died <${n.died_by}` : 'alive at 6h'}
                     </span>
                   </li>
                 ))}

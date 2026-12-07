@@ -14,10 +14,16 @@ export interface TokenBase {
   top10_pct: number | null;
   holders: number | null;
   mint_authority: string | null;
+  // Trading in the first minutes after launch, as the crawler first saw it.
+  birth_vol_h1?: number | null;
+  birth_traders?: number | null;
+  birth_buys?: number | null;
+  birth_sells?: number | null;
 }
 
 export interface Corpse extends TokenBase {
   died_by: '1h' | '6h' | '24h' | '72h' | '7d';
+  last_check?: string;
   cause: Cause;
 }
 
