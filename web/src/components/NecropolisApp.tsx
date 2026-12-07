@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { epitaph, usd } from '@/lib/epitaph';
 import { buildCity, type District, type Grave } from '@/lib/cityLayout';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, type Cause, type Necropolis } from '@/lib/types';
-import type { Focus } from './CityScene';
+import type { Focus, Zoom } from './CityScene';
 
 const CityScene = dynamic(() => import('./CityScene'), {
   ssr: false,
@@ -21,7 +21,8 @@ const TOUR = [
   { title: 'Every stone is a dead token', body: 'We watched each of these Solana tokens launch, then checked on it again and again. These are the ones that died. Taller stone = it was worth more before it died.' },
   { title: 'Colour tells you how it died', body: 'Red were rugged, amber were pumped and dumped, grey never took off. Tap a cause in the legend to show or hide it.' },
   { title: 'Green lights are still alive', body: 'Tokens we are still watching. When one dies at its next check, it becomes a stone here.' },
-  { title: 'Tap any stone', body: 'Read its epitaph: how high it got, who held it, and how it died. Drag to look around, pinch to zoom, or search for a token by name at the top.' },
+  { title: 'Tap any stone', body: 'Read its epitaph: how high it got, who held it, and how it died. To find a token, search for it by name at the top, or jump to its launchpad.' },
+  { title: 'Moving around', body: 'The controls for this are always in the bottom-right corner. Press “How to move” any time to see them again.' },
 ];
 
 export default function NecropolisApp() {
@@ -34,6 +35,9 @@ export default function NecropolisApp() {
   const [query, setQuery] = useState('');
   const [tour, setTour] = useState<number | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
+  const [zoom, setZoom] = useState<Zoom | null>(null);
+  const [help, setHelp] = useState(false);
+  const [touch, setTouch] = useState(false);
 
   useEffect(() => {
     fetch('/necropolis.json')
@@ -52,6 +56,7 @@ export default function NecropolisApp() {
       setFocus({ x: 0, z: 0, dist: extent * 0.95, pitch: 0.4, key: Date.now() });
       if (!localStorage.getItem('necropolis-tour')) setTour(0);
       if (window.matchMedia('(max-width: 640px)').matches) setLegendOpen(false);
+      setTouch(window.matchMedia('(pointer: coarse)').matches);
     }, 300);
     return () => clearTimeout(t);
   }, [city]);
@@ -66,6 +71,19 @@ export default function NecropolisApp() {
     setFocus({ x: d.x, z: d.z, dist: d.radius * 2 + 6, key: Date.now() });
   }, []);
 
+  const overview = useCallback(() => {
+    if (!city) return;
+    setPicked(null);
+    const extent = Math.max(20, ...city.districts.map((d) => Math.hypot(d.x, d.z) + d.radius));
+    setFocus({ x: 0, z: 0, dist: extent * 0.95, pitch: 0.4, key: Date.now() });
+  }, [city]);
+
+  // Double-click on open ground: fly down to that spot.
+  const toGround = useCallback((x: number, z: number) => {
+    setPicked(null);
+    setFocus({ x, z, dist: 9, pitch: 0.7, key: Date.now() });
+  }, []);
+
   const random = useCallback(() => {
     if (!city) return;
     const pool = city.graves.filter((g) => !hidden.has(g.c.cause));
@@ -73,12 +91,18 @@ export default function NecropolisApp() {
   }, [city, hidden, pick]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPicked(null); setTour(null); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setPicked(null); setTour(null); setHelp(false); return; }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === '+' || e.key === '=') setZoom({ factor: 0.6, key: Date.now() });
+      if (e.key === '-' || e.key === '_') setZoom({ factor: 1.6, key: Date.now() });
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const endTour = () => { setTour(null); localStorage.setItem('necropolis-tour', '1'); };
+  // After the guide, show the movement directions once.
+  const endTour = () => { setTour(null); if (!localStorage.getItem('necropolis-tour')) setHelp(true); localStorage.setItem('necropolis-tour', '1'); };
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -100,7 +124,7 @@ export default function NecropolisApp() {
       <div className="absolute inset-0">
         {city && (
           <CityScene city={city} hidden={hidden} selected={picked} hovered={hovered} focus={focus}
-            onPick={pick} onHover={setHovered} onDistrict={toDistrict} />
+            zoom={zoom} onPick={pick} onHover={setHovered} onDistrict={toDistrict} onGround={toGround} />
         )}
         {error && <div className="grid h-full place-items-center font-mono text-sm text-red-400">Could not load the graveyard: {error}</div>}
         {!data && !error && <Loading />}
@@ -190,7 +214,7 @@ export default function NecropolisApp() {
             <span className="ml-auto font-mono text-zinc-500">{data.totals.living.toLocaleString()}</span>
           </div>
           <p className="mt-2 border-t border-zinc-800 pt-2 text-[10px] leading-relaxed text-zinc-500">
-            {data.shown && data.shown < data.totals.corpses ? `Showing ${data.shown.toLocaleString()} of ${data.totals.corpses.toLocaleString()} graves. ` : ""}Taller stone = higher peak value. Tap a cause to hide it. Drag to look around, pinch or scroll to zoom, tap a launchpad name to fly there.
+            {data.shown && data.shown < data.totals.corpses ? `Showing ${data.shown.toLocaleString()} of ${data.totals.corpses.toLocaleString()} graves. ` : ""}Taller stone = higher peak value. Tap a cause to hide it.
           </p>
         </div>
       )}
@@ -270,6 +294,57 @@ export default function NecropolisApp() {
                 {tour < TOUR.length - 1 ? 'Next' : 'Show me a grave'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Navigation: jump list, zoom, overview, and the directions card */}
+      {city && (
+        <div className={`absolute bottom-9 right-3 flex flex-col items-end gap-2 sm:bottom-12 sm:right-5 ${picked ? 'hidden sm:flex' : ''}`}>
+          {help && (
+            <div className="rise w-[17.5rem] rounded-xl border border-zinc-700 bg-zinc-950/95 p-4 text-xs text-zinc-300 shadow-2xl backdrop-blur">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-serif text-lg font-semibold text-zinc-50">How to move</span>
+                <button onClick={() => setHelp(false)} className="text-zinc-500 hover:text-zinc-200" aria-label="Close directions">✕</button>
+              </div>
+              <ul className="space-y-1.5">
+                {(touch ? [
+                  ['One finger', 'look around'],
+                  ['Two fingers', 'pinch to zoom, drag to slide'],
+                  ['Double-tap ground', 'fly to that spot'],
+                  ['Tap a stone', 'open its grave'],
+                  ['+  −  ⌂', 'zoom in, out, back to overview'],
+                ] : [
+                  ['Drag', 'look around'],
+                  ['Right-drag or Shift+drag', 'slide across the graveyard'],
+                  ['Scroll', 'zoom toward the cursor'],
+                  ['W A S D / arrows', 'walk'],
+                  ['Double-click ground', 'fly to that spot'],
+                  ['Click a stone', 'open its grave'],
+                  ['+ / −  ·  Esc', 'zoom  ·  close'],
+                ]).map(([k, v]) => (
+                  <li key={k} className="flex justify-between gap-3"><span className="font-mono text-emerald-300/90">{k}</span><span className="text-right text-zinc-400">{v}</span></li>
+                ))}
+              </ul>
+              <p className="mt-3 border-t border-zinc-800 pt-2 text-[11px] leading-relaxed text-zinc-500">
+                Looking for one token? Type its name in the search box at the top, or pick its launchpad below to fly there.
+              </p>
+            </div>
+          )}
+          <select
+            value=""
+            onChange={(e) => { const d = city.districts.find((x) => x.dex === e.target.value); if (d) toDistrict(d); }}
+            className="w-44 rounded-md border border-zinc-700 bg-black/70 px-2 py-2 text-xs text-zinc-200 backdrop-blur outline-none"
+            aria-label="Jump to a launchpad"
+          >
+            <option value="" disabled>Jump to a launchpad…</option>
+            {city.districts.filter((d) => d.corpses.length).map((d) => <option key={d.dex} value={d.dex}>{d.dex} · {d.corpses.length} graves</option>)}
+          </select>
+          <div className="flex overflow-hidden rounded-md border border-zinc-700 bg-black/70 text-sm text-zinc-200 backdrop-blur">
+            <button onClick={() => setHelp((h) => !h)} className={`px-3 py-2 text-xs ${help ? 'bg-emerald-400/20 text-emerald-200' : 'hover:bg-white/10'}`}>How to move</button>
+            <button onClick={() => setZoom({ factor: 0.6, key: Date.now() })} className="border-l border-zinc-700 px-3 py-2 hover:bg-white/10" aria-label="Zoom in" title="Zoom in">+</button>
+            <button onClick={() => setZoom({ factor: 1.6, key: Date.now() })} className="border-l border-zinc-700 px-3 py-2 hover:bg-white/10" aria-label="Zoom out" title="Zoom out">−</button>
+            <button onClick={overview} className="border-l border-zinc-700 px-3 py-2 hover:bg-white/10" aria-label="Back to overview" title="Back to overview">⌂</button>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Billboard, OrbitControls, Sparkles, Stars, Text, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CAUSE_COLOR, type Cause } from '@/lib/types';
 import type { City, District, Grave } from '@/lib/cityLayout';
 
+export interface Zoom { factor: number; key: number }
 export interface Focus { x: number; z: number; y?: number; dist: number; key: number; pitch?: number }
 
 type OrbitControlsImpl = { target: THREE.Vector3; autoRotate: boolean; update: () => void };
@@ -133,7 +134,7 @@ function CauseGraves({ cause, graves, tex, visible, lite, onPick, onHover }: {
         args={[stoneGeo, undefined, n]}
         castShadow={!ghost && !lite}
         receiveShadow={!lite}
-        onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.instanceId != null && visible) onPick(graves[e.instanceId]); }}
+        onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.delta > 5) return; if (e.instanceId != null && visible) onPick(graves[e.instanceId]); }}
         onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (e.instanceId != null && visible) { onHover(graves[e.instanceId]); document.body.style.cursor = 'pointer'; } }}
         onPointerOut={() => { onHover(null); document.body.style.cursor = ''; }}
       >
@@ -185,7 +186,7 @@ function Graves({ city, hidden, lite, onPick, onHover }: {
 }
 
 // Ground, horizon, trees and mist: the graveyard around the graves.
-function Surroundings({ city, span, lite }: { city: City; span: number; lite: boolean }) {
+function Surroundings({ city, span, lite, onGround }: { city: City; span: number; lite: boolean; onGround: (x: number, z: number) => void }) {
   const ground = useTexture('/art/ground.jpg', setupGround);
   const horizon = useTexture('/art/horizon.jpg', setupHorizon);
   const tree = useTexture('/art/tree.jpg', setupTree);
@@ -244,7 +245,7 @@ function Surroundings({ city, span, lite }: { city: City; span: number; lite: bo
 
   return (
     <>
-      <mesh rotation-x={-Math.PI / 2} receiveShadow={!lite}>
+      <mesh rotation-x={-Math.PI / 2} receiveShadow={!lite} onDoubleClick={(e) => { e.stopPropagation(); onGround(e.point.x, e.point.z); }}>
         <planeGeometry args={[700, 700]} />
         <meshStandardMaterial map={ground} color="#8f9a86" roughness={1} />
       </mesh>
@@ -343,7 +344,7 @@ function Plots({ districts, lite, onDistrict }: { districts: District[]; lite: b
                   anchorY="middle"
                   outlineWidth={0.035}
                   outlineColor="#000"
-                  onClick={(e) => { e.stopPropagation(); onDistrict(d); }}
+                  onClick={(e) => { e.stopPropagation(); if (e.delta > 5) return; onDistrict(d); }}
                   onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
                   onPointerOut={() => { document.body.style.cursor = ''; }}
                 >
@@ -413,16 +414,66 @@ function Souls({ districts }: { districts: District[] }) {
   );
 }
 
-// Glides the camera and orbit target to a focus point, then hands control back.
-function CameraRig({ focus }: { focus: Focus | null }) {
+const MOVE_KEYS: Record<string, [number, number]> = {
+  w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1],
+  a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0],
+};
+
+// Glides the camera to a focus point or zoom step, walks with WASD / arrow keys,
+// and steps aside the moment the visitor grabs the controls themselves.
+function CameraRig({ focus, zoom, interruptedRef }: {
+  focus: Focus | null; zoom: Zoom | null; interruptedRef: RefObject<boolean>;
+}) {
   const goal = useRef<{ target: THREE.Vector3; pos: THREE.Vector3 } | null>(null);
   const seen = useRef<number>(-1);
+  const seenZoom = useRef<number>(-1);
+  const keys = useRef(new Set<string>());
+
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
+    const down = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (typing(e) || !(k in MOVE_KEYS)) return;
+      e.preventDefault();
+      keys.current.add(k);
+    };
+    const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
+    const clear = () => keys.current.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', clear);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', clear); };
+  }, []);
 
   // Read controls and camera from the frame state: three.js objects are mutated imperatively here.
   useFrame((state, dt) => {
     const controls = state.controls as unknown as OrbitControlsImpl | null;
     const camera = state.camera;
     if (!controls) return;
+    if (interruptedRef.current) { interruptedRef.current = false; goal.current = null; }
+
+    // Walking: move camera and target together across the ground.
+    if (keys.current.size) {
+      goal.current = null;
+      controls.autoRotate = false;
+      const fwd = controls.target.clone().sub(camera.position).setY(0).normalize();
+      const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+      const move = new THREE.Vector3();
+      keys.current.forEach((k) => { const [x, z] = MOVE_KEYS[k]; move.addScaledVector(right, x).addScaledVector(fwd, z); });
+      const speed = Math.max(4, camera.position.distanceTo(controls.target)) * 0.9 * dt;
+      move.normalize().multiplyScalar(speed);
+      camera.position.add(move);
+      controls.target.add(move);
+      controls.update();
+    }
+
+    if (zoom && zoom.key !== seenZoom.current) {
+      seenZoom.current = zoom.key;
+      const target = goal.current?.target ?? controls.target.clone();
+      const from = goal.current?.pos ?? camera.position.clone();
+      goal.current = { target, pos: target.clone().add(from.sub(target).multiplyScalar(zoom.factor)) };
+      controls.autoRotate = false;
+    }
     if (focus && focus.key !== seen.current) {
       seen.current = focus.key;
       const target = new THREE.Vector3(focus.x, focus.y ?? 0.8, focus.z);
@@ -444,17 +495,21 @@ function CameraRig({ focus }: { focus: Focus | null }) {
   return null;
 }
 
-function CityScene({ city, hidden, selected, hovered, focus, onPick, onHover, onDistrict }: {
+function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHover, onDistrict, onGround }: {
   city: City;
   hidden: Set<Cause>;
   selected: Grave | null;
   hovered: Grave | null;
   focus: Focus | null;
+  zoom: Zoom | null;
   onPick: (g: Grave) => void;
   onHover: (g: Grave | null) => void;
   onDistrict: (d: District) => void;
+  onGround: (x: number, z: number) => void;
 }) {
   const lite = useMemo(() => isLite(), []);
+  // Set when the visitor starts dragging, scrolling or pinching: cancels any camera flight.
+  const interrupted = useRef(false);
   const span = useMemo(() => Math.max(30, ...city.districts.map((d) => Math.hypot(d.x, d.z) + d.radius)), [city]);
   return (
     <Canvas shadows={!lite} camera={{ position: [span * 1.6, span * 1.3, span * 1.6], fov: lite ? 55 : 45, far: 1200 }} dpr={lite ? [1, 1.5] : [1, 2]}>
@@ -470,7 +525,7 @@ function CityScene({ city, hidden, selected, hovered, focus, onPick, onHover, on
       </mesh>
       <Stars radius={260} depth={40} count={lite ? 1200 : 2500} factor={4} fade speed={0.3} />
       <Suspense fallback={null}>
-        <Surroundings city={city} span={span} lite={lite} />
+        <Surroundings city={city} span={span} lite={lite} onGround={onGround} />
         <Graves city={city} hidden={hidden} lite={lite} onPick={onPick} onHover={onHover} />
       </Suspense>
       <Plots districts={city.districts} lite={lite} onDistrict={onDistrict} />
@@ -478,8 +533,25 @@ function CityScene({ city, hidden, selected, hovered, focus, onPick, onHover, on
       <Marker grave={selected} strong />
       {hovered && hovered !== selected && <Marker grave={hovered} strong={false} />}
       <Souls districts={city.districts} />
-      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.1} minDistance={2.5} maxDistance={180} autoRotate autoRotateSpeed={0.25} />
-      <CameraRig focus={focus} />
+      {/* Zoom heads where the cursor points; panning slides along the ground, not the screen. */}
+      <OrbitControls
+        makeDefault
+        enableDamping
+        zoomToCursor
+        screenSpacePanning={false}
+        panSpeed={1.4}
+        maxPolarAngle={Math.PI / 2.1}
+        minDistance={2.5}
+        maxDistance={180}
+        autoRotate
+        autoRotateSpeed={0.25}
+        onStart={(e) => {
+          interrupted.current = true;
+          const c = (e as unknown as { target?: OrbitControlsImpl } | undefined)?.target;
+          if (c) c.autoRotate = false;
+        }}
+      />
+      <CameraRig focus={focus} zoom={zoom} interruptedRef={interrupted} />
     </Canvas>
   );
 }
