@@ -62,7 +62,7 @@ From four days of crawling (4–8 Dec 2026): **36,192** pool launches watched, *
 
 Pay respects runs on **devnet** by default (`SOLANA_CLUSTER`), so trying it costs nothing.
 
-![Graveyard](docs/screenshots/graveyard.png)
+![Graveyard](docs/screenshots/graveyard.jpg)
 
 ## Run it yourself
 
