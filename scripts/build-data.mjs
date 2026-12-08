@@ -6,15 +6,18 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(root, 'data');
-const OUT = path.join(root, 'web', 'corpus', 'corpus.json'); // full corpus, server-only (séance)
-const LIGHT = path.join(root, 'web', 'public', 'necropolis.json'); // sample for the browser
+// BUILD_OUT sends both files to one folder instead (scripts/publish-data.mjs uses it).
+const OUT_DIR = process.env.BUILD_OUT;
+const OUT = OUT_DIR ? path.join(OUT_DIR, 'corpus.json') : path.join(root, 'web', 'corpus', 'corpus.json'); // full corpus, server-only (séance)
+const LIGHT = OUT_DIR ? path.join(OUT_DIR, 'necropolis.json') : path.join(root, 'web', 'public', 'necropolis.json'); // sample for the browser
 const SHOWN = 2500;
 const LABELS = ['1h', '6h', '24h', '72h', '7d'];
 
 const read = (f) => {
   const p = path.join(DATA, f);
   if (!fs.existsSync(p)) return [];
-  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  // The crawler may be mid-write on the last line; skip any line that isn't whole.
+  return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 };
 
 const births = read('births.ndjson');

@@ -1,6 +1,8 @@
 import 'server-only';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { DATA_URL } from './dataUrl';
 import { cg } from './coingecko';
 import type { Cause, Corpse, Living, Necropolis } from './types';
 
@@ -38,12 +40,36 @@ interface InfoRes {
 export const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const K = 25;
 
-let corpus: { at: number; data: Necropolis } | null = null;
+// The crawler republishes the corpus every 2 hours (scripts/publish-data.mjs). Read the
+// newest copy, look for a newer one every 10 minutes (a 304 when nothing changed), and
+// fall back to the copy bundled with this deploy, whichever is newer.
+const REFRESH_MS = 10 * 60_000;
+let corpus: { checked: number; etag: string | null; data: Necropolis } | null = null;
+let loading: Promise<Necropolis> | null = null;
+
+async function bundledCorpus(): Promise<Necropolis> {
+  return JSON.parse(await fs.readFile(path.join(process.cwd(), 'corpus', 'corpus.json'), 'utf8'));
+}
+
+async function refreshCorpus(): Promise<Necropolis> {
+  if (!corpus) corpus = { checked: 0, etag: null, data: await bundledCorpus() };
+  const current = corpus;
+  try {
+    const res = await fetch(`${DATA_URL}/corpus.json.gz`, { headers: current.etag ? { 'if-none-match': current.etag } : {} });
+    if (res.ok) {
+      const fresh: Necropolis = JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8'));
+      if (fresh.generated_at >= current.data.generated_at) current.data = fresh;
+      current.etag = res.headers.get('etag');
+    }
+  } catch { /* GitHub unreachable: keep what we have and try again later */ }
+  current.checked = Date.now();
+  return current.data;
+}
+
 async function loadCorpus(): Promise<Necropolis> {
-  if (corpus && Date.now() - corpus.at < 60_000) return corpus.data;
-  const raw = await fs.readFile(path.join(process.cwd(), 'corpus', 'corpus.json'), 'utf8');
-  corpus = { at: Date.now(), data: JSON.parse(raw) };
-  return corpus.data;
+  if (corpus && Date.now() - corpus.checked < REFRESH_MS) return corpus.data;
+  loading ??= refreshCorpus().finally(() => { loading = null; });
+  return loading;
 }
 
 const lg = (n: number | null | undefined) => Math.log10(Math.max(1000, n ?? 1000));

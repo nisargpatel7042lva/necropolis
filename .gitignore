@@ -5,3 +5,4 @@ data/
 data-crawler.log
 .next/
 share/
+.publish/

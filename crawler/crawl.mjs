@@ -4,7 +4,9 @@
 //
 //   node crawler/crawl.mjs            (public API, ~25 calls/min)
 //   CG_API_KEY=... node crawler/crawl.mjs   (Pro/Analyst key, faster)
+//   node crawler/crawl.mjs --publish         (also republish the site's data every 2 hours)
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,14 +157,31 @@ async function drainInfo(budget) {
   if (state.infoQueue.length > 2000) state.infoQueue = state.infoQueue.slice(-2000);
 }
 
+// ---- publishing ---------------------------------------------------------
+// With --publish, rebuild the graveyard and push it to the repo's `data` branch every
+// 2 hours (scripts/publish-data.mjs), so the live site shows new graves without a redeploy.
+const PUBLISH = process.argv.includes('--publish');
+const PUBLISH_MS = 2 * 3600e3;
+let lastPublish = 0;
+let publishing = false;
+function maybePublish() {
+  if (!PUBLISH || publishing || Date.now() - lastPublish < PUBLISH_MS) return;
+  publishing = true;
+  lastPublish = Date.now();
+  const p = spawn(process.execPath, [path.resolve(here, '..', 'scripts', 'publish-data.mjs')], { stdio: 'inherit' });
+  p.on('exit', (code) => { publishing = false; log(code === 0 ? 'published graveyard data' : `publish failed (exit ${code}); next try in 2h`); });
+  p.on('error', (e) => { publishing = false; log('publish failed:', e.message); });
+}
+
 // ---- main loop ----------------------------------------------------------
-log(`Necropolis crawler on ${KEY ? 'Pro API' : 'public API'}; data -> ${DATA}`);
+log(`Necropolis crawler on ${KEY ? 'Pro API' : 'public API'}; data -> ${DATA}${PUBLISH ? '; publishing every 2h' : ''}`);
 process.on('SIGINT', () => { saveState(); process.exit(0); });
 for (;;) {
   const start = Date.now();
   await pollBirths();
   await runChecks();
   saveState();
+  maybePublish();
   // Spend leftover call budget on token info until the next poll.
   await drainInfo(KEY ? 200 : 0); // public API is too tight for token info; backfill with key
   saveState();

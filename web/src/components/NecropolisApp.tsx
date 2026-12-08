@@ -8,6 +8,7 @@ import { epitaph, usd } from '@/lib/epitaph';
 import { buildCity, type District, type Grave } from '@/lib/cityLayout';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 import type { Focus, Zoom } from './CityScene';
+import { fetchGraveyard } from '@/lib/dataUrl';
 
 const CityScene = dynamic(() => import('./CityScene'), {
   ssr: false,
@@ -41,8 +42,7 @@ export default function NecropolisApp() {
   const [touch, setTouch] = useState(false);
 
   useEffect(() => {
-    fetch('/necropolis.json')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    fetchGraveyard()
       .then(setData)
       .catch((e) => setError(String(e.message ?? e)));
   }, []);

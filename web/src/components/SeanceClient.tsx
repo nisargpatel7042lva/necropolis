@@ -9,6 +9,7 @@ import ShareBar from './ShareBar';
 import SiteNav from './SiteNav';
 import { AlertIcon, ArrowIcon, ExternalIcon } from './Icons';
 import { CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
+import { fetchGraveyard } from '@/lib/dataUrl';
 
 interface Neighbour {
   symbol: string; name: string; dex: string; pool: string; born: string;
@@ -350,7 +351,7 @@ function Start({ onPick }: { onPick: (mint: string) => void }) {
   const [bt, setBt] = useState<Backtest | null>(null);
   const [now, setNow] = useState(0);
   useEffect(() => {
-    fetch('/necropolis.json').then((r) => r.json()).then((d: Necropolis) => {
+    fetchGraveyard().then((d: Necropolis) => {
       setNow(Date.now());
       setRecent([...d.living].sort((a, b) => Date.parse(b.born) - Date.parse(a.born)).slice(0, 6));
     }).catch(() => setRecent([]));

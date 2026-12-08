@@ -86,6 +86,12 @@ node scripts/build-data.mjs              # data -> web/corpus/corpus.json + web/
 node scripts/backtest.mjs 6h             # or 1h, 24h; writes data/backtest-<h>.json
 ```
 
+### How new graves reach the live site
+
+The live crawler runs with `--publish`. Every 2 hours it rebuilds the graveyard and pushes it to this repo's [`data` branch](../../tree/data) (`scripts/publish-data.mjs`). The site reads the newest copy from there: the server checks for a new corpus every 10 minutes, and the browser loads the newest graveyard on each visit. A token that dies today gets its tombstone within a few hours, with no redeploy. If the `data` branch can't be reached, the site uses the copy bundled with the deploy.
+
+The `data` branch is always a single commit that gets overwritten, so the repo doesn't grow with every rebuild.
+
 ## Repo layout
 
 | Path | What it is |

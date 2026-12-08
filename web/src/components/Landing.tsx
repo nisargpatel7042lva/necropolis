@@ -8,6 +8,7 @@ import Reveal from './Reveal';
 import { AlertIcon, ArrowIcon, CheckIcon } from './Icons';
 import SiteNav from './SiteNav';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
+import { fetchGraveyard } from '@/lib/dataUrl';
 
 const CAUSES: Cause[] = ['rug', 'pump_and_dump', 'stillborn', 'slow_bleed', 'vanished'];
 
@@ -18,7 +19,7 @@ export default function Landing() {
   const [demo, setDemo] = useState(0.72);
 
   useEffect(() => {
-    fetch('/necropolis.json').then((r) => r.json()).then(setData).catch(() => {});
+    fetchGraveyard().then(setData).catch(() => {});
   }, []);
 
   const counts = useMemo(() => {
