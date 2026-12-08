@@ -53,6 +53,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${cormorant.variable} ${cinzel.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <noscript><style>{`.reveal{opacity:1;transform:none}`}</style></noscript>
         {children}
         <Analytics />
       </body>

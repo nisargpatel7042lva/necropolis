@@ -21,7 +21,9 @@ export default function Reveal({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (!('IntersectionObserver' in window)) { el.classList.add('is-in'); return; }
+    // Already on screen when it mounts: show it now rather than wait on the observer.
+    const r = el.getBoundingClientRect();
+    if (!('IntersectionObserver' in window) || (r.top < window.innerHeight && r.bottom > 0)) { el.classList.add('is-in'); return; }
     const io = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) { el.classList.add('is-in'); io.disconnect(); }
