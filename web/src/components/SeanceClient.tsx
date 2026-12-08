@@ -7,7 +7,7 @@ import PayRespects from './PayRespects';
 import Reveal from './Reveal';
 import ShareBar from './ShareBar';
 import SiteNav from './SiteNav';
-import { AlertIcon, ArrowIcon } from './Icons';
+import { AlertIcon, ArrowIcon, ExternalIcon } from './Icons';
 import { CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 
 interface Neighbour {
@@ -18,7 +18,7 @@ interface Result {
   subject: {
     mint: string; name: string; symbol: string; image: string | null; dex: string; pool: string;
     age_hours: number; fdv_usd: number | null; reserve_usd: number | null; vol_h24: number | null;
-    buys_h24: number; sells_h24: number; holders: number | null;
+    buys_h24: number; sells_h24: number; holders: number | null; coingecko_id: string | null;
   };
   ghost_score: number | null;
   basis: 'launch' | 'now_vs_launch';
@@ -147,6 +147,36 @@ function Loading() {
   );
 }
 
+// The token's live chart, embedded from GeckoTerminal (CoinGecko's onchain site, a TradingView chart).
+// It loads in the visitor's browser, so it costs none of our API calls.
+function PriceChart({ s }: { s: Result['subject'] }) {
+  const resolution = s.age_hours < 6 ? '1m' : s.age_hours < 72 ? '15m' : '1h';
+  const embed = `https://www.geckoterminal.com/solana/pools/${s.pool}?embed=1&info=0&swaps=0&light_chart=0&grayscale=0&resolution=${resolution}`;
+  const more = s.coingecko_id
+    ? { href: `https://www.coingecko.com/en/coins/${s.coingecko_id}`, label: 'Full details on CoinGecko' }
+    : { href: `https://www.geckoterminal.com/solana/pools/${s.pool}`, label: 'Full details on GeckoTerminal' };
+  return (
+    <Reveal className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-900 px-5 py-4 sm:px-6">
+        <div>
+          <h2 className="font-serif text-xl text-zinc-100">Price chart</h2>
+          <p className="mt-0.5 text-xs text-zinc-500">${s.symbol} on {dexName(s.dex)} · live</p>
+        </div>
+        <a className="btn btn-secondary px-3.5 py-2 text-xs" href={more.href} target="_blank" rel="noreferrer">
+          {more.label} <ExternalIcon />
+        </a>
+      </div>
+      <iframe
+        src={embed}
+        title={`${s.symbol} price chart from GeckoTerminal`}
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        className="block h-[320px] w-full bg-[#0b0e10] sm:h-[400px]"
+      />
+    </Reveal>
+  );
+}
+
 function ResultView({ res }: { res: Result }) {
   const v = verdict(res.ghost_score);
   const s = res.subject;
@@ -239,6 +269,8 @@ function ResultView({ res }: { res: Result }) {
 
       {/* Right: the evidence */}
       <div className="space-y-4 lg:col-span-7">
+        <PriceChart s={s} />
+
         <Reveal className="card p-5 sm:p-6">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="font-serif text-xl text-zinc-100">How its lookalikes ended</h2>

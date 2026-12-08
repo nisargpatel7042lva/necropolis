@@ -31,6 +31,7 @@ interface InfoRes {
     developer_holding_percentage: string | number | null;
     holders: { count: number | null; distribution_percentage: { top_10?: string | number } | null };
     gt_score: number | null;
+    coingecko_coin_id?: string | null;
   } };
 }
 
@@ -55,6 +56,8 @@ export interface SeanceResult {
     vol_h1: number | null; vol_h24: number | null; buys_h24: number; sells_h24: number; traders_h24: number | null;
     mint_authority: string | null; freeze_authority: string | null; dev_pct: number | null;
     holders: number | null; top10_pct: number | null; gt_score: number | null;
+    // Set only for tokens listed on coingecko.com; most new launches are not.
+    coingecko_id: string | null;
   };
   ghost_score: number | null;
   // Neighbours are matched on how they looked at launch, so the score is sharpest for new tokens.
@@ -113,6 +116,7 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
     holders: ia?.holders?.count ?? null,
     top10_pct: num(ia?.holders?.distribution_percentage?.top_10),
     gt_score: ia?.gt_score ?? null,
+    coingecko_id: ia?.coingecko_coin_id ?? null,
   };
 
   const data = await loadCorpus();
