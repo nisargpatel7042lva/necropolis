@@ -14,14 +14,24 @@ import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
 
 const CAUSES: Cause[] = ['rug', 'pump_and_dump', 'stillborn', 'slow_bleed', 'vanished'];
 
+interface Backtest {
+  tokens_scored: number;
+  base_rate: number;
+  models: { seance: { auc: number }; seance_plus: { auc: number } };
+  seance_plus: { deciles: { safest_survived: number; riskiest_survived: number; overall_survived: number } };
+}
+const pc = (x: number) => `${Math.round(x * 100)}%`;
+
 export default function Landing() {
   const router = useRouter();
   const [data, setData] = useState<Necropolis | null>(null);
   const [mint, setMint] = useState('');
   const [demo, setDemo] = useState(0.72);
+  const [bt, setBt] = useState<Backtest | null>(null);
 
   useEffect(() => {
     fetchGraveyard().then(setData).catch(() => {});
+    fetch('/backtest.json').then((r) => r.json()).then(setBt).catch(() => {});
   }, []);
 
   const counts = useMemo(() => {
@@ -79,8 +89,7 @@ export default function Landing() {
               Before you ape,<br />ask the dead.
             </h1>
             <p className="rise mt-6 text-base leading-relaxed text-zinc-300 sm:text-lg" style={{ animationDelay: '0.2s' }}>
-              Thousands of tokens launch on Solana every day, and most are dead within hours. We watch every one from the moment it is born,
-              bury the ones that die, and tell you whether the token you are about to buy looks like them.
+              Most Solana tokens are dead within hours. We watch every launch, bury the ones that die, and tell you if the token you are about to buy looks like them.
             </p>
 
             <form onSubmit={summon} className="rise mt-8 flex max-w-lg flex-col gap-2 sm:flex-row" style={{ animationDelay: '0.3s' }}>
@@ -104,6 +113,15 @@ export default function Landing() {
                 <div><dt className="text-xs text-zinc-500">Already buried</dt><dd className="font-mono text-xl text-red-300 sm:text-2xl">{data.totals.corpses.toLocaleString()}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Still alive</dt><dd className="font-mono text-xl text-emerald-300 sm:text-2xl">{data.totals.living.toLocaleString()}</dd></div>
               </dl>
+            )}
+            {bt && (
+              <a href="#proof" className="rise mt-4 flex max-w-lg items-start gap-2.5 rounded-xl border border-emerald-400/20 bg-emerald-400/5 px-3.5 py-2.5 text-sm text-zinc-300 transition hover:border-emerald-400/40 hover:bg-emerald-400/10" style={{ animationDelay: '0.55s' }}>
+                <CheckIcon className="mt-0.5 shrink-0 text-emerald-300" />
+                <span>
+                  Backtested on {bt.tokens_scored.toLocaleString()} launches: {pc(bt.seance_plus.deciles.riskiest_survived)} of the ones it scored riskiest survived 6 hours, against {pc(bt.seance_plus.deciles.safest_survived)} of the safest.{' '}
+                  <span className="whitespace-nowrap text-emerald-300">See the proof ↓</span>
+                </span>
+              </a>
             )}
             {data && <CoingeckoCredit className="rise mt-3" />}
           </div>
@@ -139,42 +157,26 @@ export default function Landing() {
           <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Five ways a token dies.</h2>
           <p className="mt-3 max-w-2xl text-zinc-400">Every buried token gets one, worked out from what the Coingecko data showed at each check. Each card says how we decide it.</p>
         </Reveal>
-        <ul className="mt-8 space-y-3 md:hidden">
+        {/* One list for every screen: a row with a thumbnail on phones, a tall card from md up. */}
+        <ul className="mt-8 grid gap-3 md:mt-10 md:grid-cols-5 md:gap-4">
           {CAUSES.map((c, i) => (
-            <Reveal as="li" key={c} delay={i * 60}>
-              <Link href="/city" className="flex gap-4 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 p-3" style={{ borderLeft: `3px solid ${CAUSE_COLOR[c]}` }}>
+            <Reveal as="li" key={c} delay={i * 70}>
+              <Link href="/city" className="group relative flex gap-4 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 md:block md:aspect-[3/4] md:p-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={CAUSE_ART[c]} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
-                <div className="min-w-0">
-                  <div className="flex items-baseline gap-2">
-                    <h3 className="font-serif text-xl font-semibold text-zinc-50">{CAUSE_LABEL[c]}</h3>
-                    {data && <span className="font-mono text-xs" style={{ color: CAUSE_COLOR[c] }}>{counts[c].toLocaleString()}</span>}
+                <img src={CAUSE_ART[c]} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover md:absolute md:inset-0 md:h-full md:w-full md:rounded-none md:transition md:duration-700 md:group-hover:scale-110" />
+                <div className="absolute inset-0 hidden bg-gradient-to-t from-black via-black/40 to-transparent md:block" />
+                <div className="absolute inset-y-0 left-0 w-[3px] md:inset-x-0 md:bottom-auto md:h-1 md:w-auto" style={{ background: CAUSE_COLOR[c] }} />
+                <div className="min-w-0 md:absolute md:inset-x-0 md:bottom-0 md:p-4">
+                  <div className="flex items-baseline gap-2 md:justify-between">
+                    <h3 className="font-serif text-xl font-semibold leading-tight text-zinc-50 md:text-2xl">{CAUSE_LABEL[c]}</h3>
+                    {data && <span className="font-mono text-xs md:text-sm" style={{ color: CAUSE_COLOR[c] }}>{counts[c].toLocaleString()}</span>}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">{CAUSE_BLURB[c]}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400 md:max-h-0 md:overflow-hidden md:text-zinc-300 md:transition-all md:duration-500 md:group-hover:max-h-32 md:group-focus-visible:max-h-32">{CAUSE_BLURB[c]}</p>
                 </div>
               </Link>
             </Reveal>
           ))}
         </ul>
-        <div className="mt-10 hidden grid-cols-5 gap-4 md:grid">
-          {CAUSES.map((c, i) => (
-            <Reveal key={c} delay={i * 80}>
-            <Link href="/city" className="group relative block aspect-[3/4] overflow-hidden rounded-2xl border border-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={CAUSE_ART[c]} alt={CAUSE_LABEL[c]} className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-110" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-4">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="font-serif text-2xl font-semibold leading-tight text-zinc-50">{CAUSE_LABEL[c]}</h3>
-                  {data && <span className="font-mono text-sm" style={{ color: CAUSE_COLOR[c] }}>{counts[c].toLocaleString()}</span>}
-                </div>
-                <p className="mt-1 max-h-0 overflow-hidden text-xs leading-relaxed text-zinc-300 transition-all duration-500 group-hover:max-h-32">{CAUSE_BLURB[c]}</p>
-              </div>
-              <div className="absolute inset-x-0 top-0 h-1" style={{ background: CAUSE_COLOR[c] }} />
-            </Link>
-            </Reveal>
-          ))}
-        </div>
         {data && <CoingeckoCredit className="mt-4" prefix="Counts from our crawl of every Solana launch. " />}
       </section>
 
@@ -227,6 +229,45 @@ export default function Landing() {
           </Reveal>
         </div>
       </section>
+
+      {/* Proof: the backtest */}
+      {bt && (
+        <section id="proof" className="mx-auto max-w-6xl scroll-mt-4 px-5 py-12 sm:px-6 sm:py-16">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <Reveal className="lg:col-span-5">
+              <p className="eyebrow">Does the score work?</p>
+              <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Tested on the past, not on promises.</h2>
+              <p className="mt-4 text-zinc-400">
+                We replayed the séance on {bt.tokens_scored.toLocaleString()} launches, scoring each one with only what was known the minute it was born, then checked who was alive 6 hours later.
+              </p>
+              <p className="mt-3 text-sm text-zinc-500">
+                It is a filter, not an oracle: {pc(bt.base_rate)} of launches die anyway, so even a low score is not a green light.{' '}
+                <a href="https://github.com/nisargpatel7042lva/necropolis/blob/main/docs/backtest.md" target="_blank" rel="noreferrer" className="text-zinc-300 underline decoration-zinc-600 underline-offset-2 hover:text-white">Method and caveats</a>
+              </p>
+            </Reveal>
+            <Reveal className="card p-5 sm:p-6 lg:col-span-7" delay={80}>
+              <h3 className="text-sm text-zinc-400">Still alive 6 hours later</h3>
+              <div className="mt-4 space-y-4">
+                {([
+                  ['Scored safest (lowest tenth)', bt.seance_plus.deciles.safest_survived, '#9ef0c9'],
+                  ['Every launch', bt.seance_plus.deciles.overall_survived, '#a1a1aa'],
+                  ['Scored riskiest (highest tenth)', bt.seance_plus.deciles.riskiest_survived, '#f87171'],
+                ] as const).map(([label, val, color]) => (
+                  <div key={label}>
+                    <div className="flex justify-between text-sm"><span className="text-zinc-300">{label}</span><span className="font-mono text-zinc-100">{pc(val)}</span></div>
+                    <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-zinc-900">
+                      <div className="h-full rounded-full" style={{ width: `${Math.max(2, (val * 100) / 0.35)}%`, background: color }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-5 border-t border-zinc-900 pt-4 text-sm text-zinc-400">
+                Ranking power (AUC): <span className="font-mono text-zinc-100">{bt.models.seance_plus.auc.toFixed(2)}</span>, against <span className="font-mono text-zinc-300">{bt.models.seance.auc.toFixed(2)}</span> from launch value and launchpad alone. 0.5 is a coin flip.
+              </p>
+            </Reveal>
+          </div>
+        </section>
+      )}
 
       {/* Launchpad death rates */}
       {rates.length > 0 && (

@@ -14,7 +14,7 @@ import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
 
 const CityScene = dynamic(() => import('./CityScene'), {
   ssr: false,
-  loading: () => <Loading />,
+  loading: () => <Loading step={1} />,
 });
 
 // Can this browser draw 3D at all? Checked once, before loading three.js.
@@ -35,8 +35,25 @@ class SceneBoundary extends Component<{ onFail: () => void; children: ReactNode 
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-function Loading() {
-  return <div className="grid h-full place-items-center font-serif text-xl italic text-zinc-500">Digging graves…</div>;
+// What the city is waiting for: the graveyard data, then the 3D engine. Both usually take a
+// second or two; saying which step is running beats a blank screen.
+const STEPS = ['Unearthing the graveyard data', 'Raising the stones'];
+
+function Loading({ step = 0 }: { step?: number }) {
+  return (
+    <div className="grid h-full place-items-center p-6" role="status" aria-live="polite">
+      <div className="w-full max-w-xs text-center">
+        <Mark width={34} className="mx-auto animate-pulse" />
+        <p className="mt-4 font-serif text-xl italic text-zinc-300">{STEPS[step]}…</p>
+        <div className="mt-4 h-1 overflow-hidden rounded-full bg-zinc-900">
+          <div className="h-full rounded-full bg-emerald-400/70 transition-all duration-700" style={{ width: step === 0 ? '35%' : '80%' }} />
+        </div>
+        <ol className="mt-3 flex justify-between text-[11px] text-zinc-600">
+          {STEPS.map((t, i) => <li key={t} className={i <= step ? 'text-zinc-400' : ''}>{i < step ? '✓ ' : ''}{t.split(' ')[0]}</li>)}
+        </ol>
+      </div>
+    </div>
+  );
 }
 
 const TOUR = [
@@ -206,8 +223,16 @@ export default function NecropolisApp() {
           </SceneBoundary>
         )}
         {city && view === 'flat' && <FlatGraveyard city={city} hidden={hidden} selected={picked} onPick={setPicked} note={why} onTry3D={canGL ? () => switchView('3d') : undefined} />}
-        {error && <div className="grid h-full place-items-center p-6 text-center font-mono text-sm text-red-400">Could not load the graveyard: {error}</div>}
-        {!data && !error && <Loading />}
+        {error && (
+          <div role="alert" className="grid h-full place-items-center p-6 text-center">
+            <div>
+              <p className="font-serif text-xl text-zinc-200">The graveyard would not open.</p>
+              <p className="mt-2 font-mono text-xs text-zinc-500">{error}</p>
+              <button type="button" onClick={() => window.location.reload()} className="btn btn-secondary mt-4 px-4 py-2 text-sm">Try again</button>
+            </div>
+          </div>
+        )}
+        {!data && !error && <Loading step={0} />}
       </div>
 
       {/* Top bar: name and counts, search, séance */}

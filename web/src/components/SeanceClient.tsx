@@ -33,6 +33,7 @@ interface Result {
   range: { low: number; high: number } | null;
   closeness: 'close' | 'fair' | 'loose' | null;
   track_record: { band: string; tokens: number; died: number } | null;
+  typical?: number;
   neighbours: Neighbour[];
   flags: string[];
   survival: { dex: Survival | null; all: Survival | null };
@@ -44,6 +45,7 @@ interface Backtest {
 }
 
 const ALIVE = '#9ef0c9';
+const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const CAUSES: Cause[] = ['rug', 'pump_and_dump', 'stillborn', 'slow_bleed', 'vanished'];
 
 function verdict(g: number | null, r: Result) {
@@ -70,6 +72,14 @@ const CLOSENESS = {
   loose: ['Loose', 'Few launches looked like this one. Read the score with care.'],
 } as const;
 
+// What a score means against the base rate: most launches die, so 88% is better than usual.
+function typicalLine(score: number, typical: number) {
+  const t = pct(typical);
+  if (score <= typical - 0.03) return `Better than a typical launch: ${t} of all launches die within 6 hours.`;
+  if (score >= typical + 0.03) return `Worse than a typical launch: ${t} of all launches die within 6 hours.`;
+  return `About the same as a typical launch: ${t} of all launches die within 6 hours.`;
+}
+
 function readingNote(r: Result) {
   const s = r.subject;
   const trades = s.buys_h24 + s.sells_h24;
@@ -86,17 +96,24 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
   const [mint, setMint] = useState(initialMint);
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Result | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<{ text: string; retry: boolean } | null>(null);
 
   async function run(m: string) {
+    // Catch a mistyped address here, before any request.
+    if (!MINT_RE.test(m.trim())) {
+      setRes(null);
+      setErr({ text: 'That does not look like a Solana token address. Token addresses are 32 to 44 letters and numbers, with no 0, O, I or l.', retry: false });
+      return;
+    }
     setBusy(true); setErr(null); setRes(null);
     try {
       const r = await fetch(`/api/seance?mint=${encodeURIComponent(m.trim())}`);
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error ?? 'The séance failed. Try again in a moment.'), { retry: r.status >= 500 || r.status === 404 });
       setRes(j);
     } catch (e) {
-      setErr((e as Error).message);
+      const retry = (e as { retry?: boolean }).retry ?? true; // a network failure is worth retrying
+      setErr({ text: (e as Error).message === 'Failed to fetch' ? 'Could not reach Necropolis. Check your connection and try again.' : (e as Error).message, retry });
     } finally {
       setBusy(false);
     }
@@ -148,20 +165,22 @@ export default function SeanceClient({ initialMint }: { initialMint: string }) {
                 autoCapitalize="off"
                 autoCorrect="off"
                 enterKeyHint="go"
-                className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900/80 px-4 py-3.5 font-mono text-base outline-none transition placeholder:text-zinc-600 focus:border-emerald-400/70 focus:ring-4 focus:ring-emerald-400/10 sm:text-sm"
+                aria-describedby="mint-help"
+                className="min-w-0 flex-1 rounded-xl border border-zinc-600 bg-zinc-900 px-4 py-4 font-mono text-base text-zinc-50 shadow-[0_0_0_1px_rgba(110,231,183,0.08),0_0_40px_-12px_rgba(110,231,183,0.35)] outline-none transition placeholder:text-zinc-500 focus:border-emerald-400/80 focus:ring-4 focus:ring-emerald-400/15"
               />
-              <button disabled={busy || !mint.trim()} className="btn btn-primary px-7 py-3.5 text-base sm:text-sm">
+              <button disabled={busy || !mint.trim()} className="btn btn-primary px-7 py-4 text-base">
                 {busy ? 'Summoning…' : <>Summon <ArrowIcon /></>}
               </button>
             </div>
-            <p className="mt-2 text-xs text-zinc-500">Copy it from pump.fun, your wallet, or any chart site: the long string of letters and numbers.</p>
+            <p id="mint-help" className="mt-2 text-xs leading-relaxed text-zinc-500">The token&apos;s mint address: the long string at the end of its pump.fun, Solscan or GeckoTerminal link. Not a wallet or pool address.</p>
           </form>
         </header>
 
         {err && (
-          <p className="mt-6 flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-200">
-            <AlertIcon className="mt-0.5 shrink-0" /> {err}
-          </p>
+          <div role="alert" className="mt-6 flex flex-col gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-100 sm:flex-row sm:items-center">
+            <p className="flex flex-1 items-start gap-2"><AlertIcon className="mt-0.5 shrink-0 text-red-300" /> {err.text}</p>
+            {err.retry && <button type="button" onClick={() => run(mint)} className="btn btn-secondary shrink-0 px-4 py-2 text-sm">Try again</button>}
+          </div>
         )}
         {busy && <Loading />}
         {res && <ResultView res={res} />}
@@ -292,6 +311,9 @@ function ResultView({ res }: { res: Result }) {
                 <p className="mt-2 text-sm text-zinc-400">
                   <span className="font-mono text-zinc-200">{res.sample.dead}</span> of its <span className="font-mono text-zinc-200">{res.sample.k}</span> closest lookalikes died within 6 hours.
                 </p>
+              )}
+              {res.ghost_score != null && res.typical != null && (
+                <p className="mt-1.5 text-xs text-zinc-500">{typicalLine(res.ghost_score, res.typical)}</p>
               )}
             </div>
           </div>

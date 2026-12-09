@@ -111,6 +111,8 @@ export interface SeanceResult {
   closeness: 'close' | 'fair' | 'loose' | null;
   // What happened, in the backtest, to past launches that got a score in the same band.
   track_record: { band: string; tokens: number; died: number } | null;
+  // Share of all launches that die within 6 hours: what a score is measured against.
+  typical: number;
   neighbours: {
     symbol: string; name: string; dex: string; pool: string; born: string;
     birth_fdv: number | null; peak_fdv: number; dead: boolean; cause: Cause | null; died_by: string | null; distance: number;
@@ -128,7 +130,7 @@ export class SeanceError extends Error {
 }
 
 export async function runSeance(mint: string): Promise<SeanceResult> {
-  if (!MINT_RE.test(mint)) throw new SeanceError('That is not a Solana mint address.', 400);
+  if (!MINT_RE.test(mint)) throw new SeanceError('That does not look like a Solana token address. Token addresses are 32 to 44 letters and numbers, with no 0, O, I or l.', 400);
 
   let pools: PoolRes | null, info: InfoRes | null, data: Necropolis;
   try {
@@ -138,7 +140,7 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
       loadCorpus(),
     ]);
   } catch (e) {
-    throw new SeanceError(`Coingecko is not answering right now (${(e as Error).message}). Try again in a minute.`, 502);
+    throw new SeanceError(`The market data did not come through (Coingecko: ${(e as Error).message}). This is usually brief: try again in a moment.`, 502);
   }
   // Tokens we watched being born carry their own launch numbers: compare on those.
   const record = data.corpses.find((c) => c.token === mint) ?? data.living.find((l) => l.token === mint) ?? null;
@@ -147,7 +149,7 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
   const top = pools?.data?.[0];
   const ia = info?.data?.attributes;
   // A pool can vanish after its token died. If we watched it, our own record still answers.
-  if (!top && !record) throw new SeanceError('No pools found for this token on Solana.', 404);
+  if (!top && !record) throw new SeanceError('Coingecko has no trading pool for this address. Check that it is a token address, not a wallet or pool address. If the token launched seconds ago, give it a minute and try again.', 404);
   const subject: SeanceResult['subject'] = !top ? {
     mint, name: record!.name, symbol: record!.symbol, image: record!.image, dex: record!.dex, pool: record!.pool,
     created_at: record!.born, age_hours: (Date.now() - Date.parse(record!.born)) / 3600e3,
@@ -264,6 +266,7 @@ function seance(
     range,
     closeness,
     track_record,
+    typical: backtest.base_rate,
     neighbours: nearest.map(({ t, d }) => ({
       symbol: t.symbol, name: t.name, dex: t.dex, pool: t.pool, born: t.born,
       birth_fdv: t.birth_fdv, peak_fdv: t.peak_fdv, dead: t.dead,

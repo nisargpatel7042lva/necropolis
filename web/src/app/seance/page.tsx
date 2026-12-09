@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
+import { io } from 'next/cache';
 import SeanceClient from '@/components/SeanceClient';
 import { MINT_RE, runSeance } from '@/lib/seance';
 import { CAUSE_LABEL } from '@/lib/types';
@@ -11,6 +12,8 @@ import { aPct } from '@/lib/epitaph';
 export async function generateMetadata({ searchParams }: PageProps<'/seance'>): Promise<Metadata> {
   const { mint } = await searchParams;
   if (typeof mint !== 'string' || !MINT_RE.test(mint)) return { title: 'Séance · Necropolis' };
+  // The séance reads the clock (token age): mark this as request-time work, not prerender.
+  await io();
   const s = await Promise.race([
     runSeance(mint).catch(() => null),
     new Promise<null>((r) => setTimeout(() => r(null), 4000)),
