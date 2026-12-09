@@ -30,41 +30,35 @@ It is for people who trade new launches on pump.fun, PumpSwap, LetsBonk, Meteora
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     CG[("Coingecko API<br/>Solana onchain endpoints")]
 
-    subgraph Crawler["Crawler (runs nonstop)"]
-        direction TB
+    subgraph Crawler["Crawler, runs nonstop"]
+        direction LR
         P["Poll new pools<br/>every minute"]
         C["Recheck each pool<br/>+1h +6h +24h +72h +7d"]
         I["Token info for<br/>survivors at 1h"]
-        D[("data/*.ndjson")]
-        P --> D
-        C --> D
-        I --> D
     end
 
+    D[("data/*.ndjson")]
+
     subgraph Build["Every 2 hours"]
-        direction TB
-        B["build-data<br/>death rule, cause of death"]
-        PUB["publish-data<br/>push to the data branch"]
-        B --> PUB
+        direction LR
+        B["build-data<br/>death rule, cause of death"] --> PUB["publish-data<br/>push to the data branch"]
     end
 
     subgraph Site["solana-necropolis.vercel.app"]
-        direction TB
+        direction LR
         G["Graveyard<br/>3D city"]
         S["Séance<br/>25 nearest lookalikes"]
-        BL["Solana Actions<br/>Blinks"]
+        BL["Solana Actions<br/>and Blinks"]
     end
 
-    CG --> P
-    CG --> C
-    CG --> I
-    D --> B
-    PUB -- "corpus.json.gz<br/>necropolis.json" --> Site
-    CG -- "2 calls per séance,<br/>shared cache" --> S
-    Site --> U(["People on the web and X"])
+    CG --> Crawler
+    Crawler --> D --> Build
+    PUB -- "corpus.json.gz, necropolis.json" --> Site
+    CG -- "2 calls per séance, shared cache" --> S
+    Site --> U(["People on the web and on X"])
     BL --> SOL[("Solana<br/>memo transactions")]
 ```
 
