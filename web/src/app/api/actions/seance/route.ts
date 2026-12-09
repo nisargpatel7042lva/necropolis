@@ -11,7 +11,7 @@ export function GET(req: Request) {
     type: 'action',
     icon: `${origin(req)}/necropolis-icon.png`,
     title: 'Necropolis séance',
-    description: 'Paste a Solana token address. We find the tokens in our graveyard that looked most like it, and show you what happened to them. Data from CoinGecko API.',
+    description: 'Paste a Solana token address. We find the tokens in our graveyard that looked most like it, and show you what happened to them. Powered by Coingecko API.',
     label: 'Summon',
     links: {
       actions: [{

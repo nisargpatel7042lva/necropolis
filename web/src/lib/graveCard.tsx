@@ -63,7 +63,7 @@ export async function graveCard(opts: { symbol?: string; pct?: number | null; li
 
         <div style={{ position: 'absolute', bottom: 32, left: 38, right: 38, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'Geist Mono' }}>
           <div style={{ padding: '12px 20px', borderRadius: 11, background: SOUL, color: NIGHT, fontSize: 17, boxShadow: '0 0 24px rgba(110,231,183,0.35)' }}>{symbol ? 'Press F to pay respects' : 'Hold a séance'}</div>
-          <div style={{ fontSize: 12, color: '#a8a49a' }}>Data from CoinGecko API</div>
+          <div style={{ fontSize: 12, color: '#a8a49a' }}>Powered by Coingecko API</div>
         </div>
       </div>
     ),

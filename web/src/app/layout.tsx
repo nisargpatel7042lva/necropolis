@@ -27,7 +27,7 @@ const geistMono = Geist_Mono({
 });
 
 const TITLE = "Necropolis: the Solana token graveyard";
-const DESCRIPTION = "Every Solana token that died, and a séance that tells you if a new one looks like them. Data from CoinGecko API.";
+const DESCRIPTION = "Every Solana token that died, and a séance that tells you if a new one looks like them. Powered by Coingecko API.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://solana-necropolis.vercel.app"),

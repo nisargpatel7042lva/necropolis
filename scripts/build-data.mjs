@@ -88,7 +88,7 @@ for (const e of byPool.values()) {
 
 const out = {
   generated_at: new Date().toISOString(),
-  source: 'CoinGecko API (onchain / GeckoTerminal), Solana network',
+  source: 'Coingecko API (onchain / GeckoTerminal), Solana network',
   totals: { births: births.length, corpses: corpses.length, living: living.length, checks: checks.length },
   launchpads: pads,
   corpses: corpses.sort((a, z) => (z.peak_fdv ?? 0) - (a.peak_fdv ?? 0)),

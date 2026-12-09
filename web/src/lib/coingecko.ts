@@ -13,7 +13,7 @@ async function fetchJson(path: string) {
     headers: { accept: 'application/json', ...(KEY ? { 'x-cg-pro-api-key': KEY } : {}) },
   });
   if (res.status === 404) return NOT_FOUND;
-  if (!res.ok) throw new Error(`CoinGecko ${res.status}`);
+  if (!res.ok) throw new Error(`Coingecko ${res.status}`);
   return res.json();
 }
 

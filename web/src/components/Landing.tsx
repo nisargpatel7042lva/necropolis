@@ -9,6 +9,7 @@ import { AlertIcon, ArrowIcon, CheckIcon } from './Icons';
 import SiteNav from './SiteNav';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 import { fetchGraveyard } from '@/lib/dataUrl';
+import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
 
 const CAUSES: Cause[] = ['rug', 'pump_and_dump', 'stillborn', 'slow_bleed', 'vanished'];
 
@@ -90,6 +91,7 @@ export default function Landing() {
                 <div><dt className="text-xs text-zinc-500">Still alive</dt><dd className="font-mono text-xl text-emerald-300 sm:text-2xl">{data.totals.living.toLocaleString()}</dd></div>
               </dl>
             )}
+            {data && <CoingeckoCredit className="rise mt-3" />}
           </div>
         </div>
         <a href="#how" className="drift absolute bottom-6 left-1/2 hidden -translate-x-1/2 sm:block text-xs text-zinc-500 hover:text-zinc-300">scroll ↓</a>
@@ -103,7 +105,7 @@ export default function Landing() {
         </Reveal>
         <div className="mt-8 grid gap-4 sm:mt-12 sm:gap-5 md:grid-cols-3">
           {[
-            { n: '01', t: 'We watch every birth', b: 'Every minute we pull the newest Solana pools from the CoinGecko API: pump.fun, PumpSwap, Meteora, Raydium and more. Each new token gets a birth certificate: its value, liquidity and who holds it.' },
+            { n: '01', t: 'We watch every birth', b: 'Every minute we pull the newest Solana pools from the Coingecko API: pump.fun, PumpSwap, Meteora, Raydium and more. Each new token gets a birth certificate: its value, liquidity and who holds it.' },
             { n: '02', t: 'We check back, and bury the dead', b: 'We look at every token again after 1 hour, 6 hours, a day, 3 days and a week. If its money is gone or nobody trades it anymore, it gets a stone in the graveyard, with how it died.' },
             { n: '03', t: 'You ask the dead', b: 'Paste any token. We find the 25 buried and living tokens that looked most like it at birth and show what happened to them. The share that died is its ghost score.' },
           ].map((s, i) => (
@@ -121,7 +123,7 @@ export default function Landing() {
         <Reveal>
           <p className="eyebrow">The causes of death</p>
           <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">Five ways a token dies.</h2>
-          <p className="mt-3 max-w-2xl text-zinc-400">Every buried token gets one, worked out from what the CoinGecko data showed at each check. Each card says how we decide it.</p>
+          <p className="mt-3 max-w-2xl text-zinc-400">Every buried token gets one, worked out from what the Coingecko data showed at each check. Each card says how we decide it.</p>
         </Reveal>
         <ul className="mt-8 space-y-3 md:hidden">
           {CAUSES.map((c, i) => (
@@ -159,6 +161,7 @@ export default function Landing() {
             </Reveal>
           ))}
         </div>
+        {data && <CoingeckoCredit className="mt-4" prefix="Counts from our crawl of every Solana launch. " />}
       </section>
 
       {/* Séance preview */}
@@ -233,7 +236,7 @@ export default function Landing() {
               </Reveal>
             ))}
           </div>
-          <p className="mt-4 text-xs text-zinc-500">Our data is still growing: these numbers move as more 6-hour, 24-hour and 7-day checks come in.</p>
+          <CoingeckoCredit className="mt-4" prefix="Our data is still growing: these numbers move as more 6-hour, 24-hour and 7-day checks come in. " />
         </section>
       )}
 
@@ -276,7 +279,7 @@ export default function Landing() {
       </section>
 
       <footer className="border-t border-zinc-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-8 text-center text-xs leading-relaxed text-zinc-500">
-        Data from <a className="underline hover:text-zinc-300" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>
+        <a className="underline hover:text-zinc-300" href={CG_API_URL} target="_blank" rel="noreferrer">{CG_CREDIT}</a>
         {' '}· Respects recorded on Solana · Not financial advice.
       </footer>
     </main>

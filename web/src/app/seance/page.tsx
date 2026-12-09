@@ -9,7 +9,7 @@ export async function generateMetadata({ searchParams }: PageProps<'/seance'>): 
   const { mint } = await searchParams;
   const title = 'Séance · Necropolis';
   if (typeof mint !== 'string' || !MINT.test(mint)) return { title };
-  const description = 'What happened to the 25 Solana tokens that looked most like this one. Data from CoinGecko API.';
+  const description = 'What happened to the 25 Solana tokens that looked most like this one. Powered by Coingecko API.';
   const image = { url: `/api/og/${mint}.png`, width: 800, height: 800, alt: 'This token’s grave, with its ghost score' };
   return {
     title: 'A séance for this token · Necropolis',

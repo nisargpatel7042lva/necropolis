@@ -112,7 +112,7 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
       cg<InfoRes>(`/networks/solana/tokens/${mint}/info`, 300),
     ]);
   } catch (e) {
-    throw new SeanceError(`CoinGecko is not answering right now (${(e as Error).message}). Try again in a minute.`, 502);
+    throw new SeanceError(`Coingecko is not answering right now (${(e as Error).message}). Try again in a minute.`, 502);
   }
   const top = pools?.data?.[0];
   if (!top) throw new SeanceError('No pools found for this token on Solana.', 404);
@@ -193,6 +193,6 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
     })),
     flags,
     corpus_updated: data.generated_at,
-    attribution: 'Data from CoinGecko API',
+    attribution: 'Powered by Coingecko API',
   };
 }

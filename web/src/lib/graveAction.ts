@@ -24,7 +24,7 @@ export async function graveAction(base: string, mint: string): Promise<Action> {
       `Value ${usd(s.subject.fdv_usd)} · liquidity ${usd(s.subject.reserve_usd)} · on ${s.subject.dex}.`,
       ...s.flags.slice(0, 3).map((f) => `⚠ ${f}`),
       respects ? `${respects} ${respects === 1 ? 'person has' : 'people have'} paid respects onchain.` : '',
-      'What happened to similar tokens, not financial advice. Data from CoinGecko API.',
+      'What happened to similar tokens, not financial advice. Powered by Coingecko API.',
     ].filter(Boolean);
     return {
       type: 'action',

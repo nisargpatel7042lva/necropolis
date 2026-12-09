@@ -10,6 +10,7 @@ import SiteNav from './SiteNav';
 import { AlertIcon, ArrowIcon, ExternalIcon } from './Icons';
 import { CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 import { fetchGraveyard } from '@/lib/dataUrl';
+import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
 
 interface Neighbour {
   symbol: string; name: string; dex: string; pool: string; born: string;
@@ -148,13 +149,14 @@ function Loading() {
   );
 }
 
-// The token's live chart, embedded from GeckoTerminal (CoinGecko's onchain site, a TradingView chart).
+// The token's live chart, embedded from GeckoTerminal (Coingecko's onchain site, a TradingView chart).
+// The embed carries its own "Powered by GeckoTerminal" credit, as the attribution guide asks.
 // It loads in the visitor's browser, so it costs none of our API calls.
 function PriceChart({ s }: { s: Result['subject'] }) {
   const resolution = s.age_hours < 6 ? '1m' : s.age_hours < 72 ? '15m' : '1h';
   const embed = `https://www.geckoterminal.com/solana/pools/${s.pool}?embed=1&info=0&swaps=0&light_chart=0&grayscale=0&resolution=${resolution}`;
   const more = s.coingecko_id
-    ? { href: `https://www.coingecko.com/en/coins/${s.coingecko_id}`, label: 'Full details on CoinGecko' }
+    ? { href: `https://www.coingecko.com/en/coins/${s.coingecko_id}`, label: 'Full details on Coingecko' }
     : { href: `https://www.geckoterminal.com/solana/pools/${s.pool}`, label: 'Full details on GeckoTerminal' };
   return (
     <Reveal className="card overflow-hidden">
@@ -255,6 +257,7 @@ function ResultView({ res }: { res: Result }) {
               This token is {age(s.age_hours)} old, so we compare its trading today with other tokens&apos; first hour. The score is sharpest for tokens under an hour old.
             </p>
           )}
+          <CoingeckoCredit className="mt-4" />
         </Reveal>
 
         <Reveal className="card p-5 sm:p-6" delay={80}>
@@ -338,7 +341,7 @@ function ResultView({ res }: { res: Result }) {
 
         <p className="px-1 text-xs leading-relaxed text-zinc-500">
           This is what happened to similar tokens, not a prediction or financial advice. Matched on value, launchpad and how the first trades went.
-          Data from <a href="https://www.coingecko.com/en/api" className="underline hover:text-zinc-300" target="_blank" rel="noreferrer">CoinGecko API</a>.
+          <a href={CG_API_URL} className="underline hover:text-zinc-300" target="_blank" rel="noreferrer">{CG_CREDIT}</a>.
         </p>
       </div>
     </section>
@@ -388,6 +391,7 @@ function Start({ onPick }: { onPick: (mint: string) => void }) {
             </li>
           ))}
         </ul>
+        <CoingeckoCredit className="border-t border-zinc-900 px-5 py-3 sm:px-6" />
       </Reveal>
 
       <div className="space-y-6 lg:col-span-5">

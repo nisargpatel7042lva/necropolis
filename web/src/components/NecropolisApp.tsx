@@ -9,6 +9,7 @@ import { buildCity, type District, type Grave } from '@/lib/cityLayout';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 import type { Focus, Zoom } from './CityScene';
 import { fetchGraveyard } from '@/lib/dataUrl';
+import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
 
 const CityScene = dynamic(() => import('./CityScene'), {
   ssr: false,
@@ -197,7 +198,7 @@ export default function NecropolisApp() {
         <div className="pointer-events-auto relative mt-3 sm:hidden">{/* mobile search */}
           <SearchBox query={query} setQuery={setQuery} results={results} onPick={(g) => { pick(g); setQuery(''); }} />
           <p className="mt-1 text-right font-mono text-[10px] text-zinc-500">
-            Data from <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>
+            <a className="underline" href={CG_API_URL} target="_blank" rel="noreferrer">{CG_CREDIT}</a>
           </p>
         </div>
       </header>
@@ -323,6 +324,7 @@ export default function NecropolisApp() {
               <div className="rounded-lg bg-zinc-900 p-2.5"><div className="text-zinc-500">Value at birth</div>{usd(shown.c.birth_fdv)}</div>
               <div className="rounded-lg bg-zinc-900 p-2.5"><div className="text-zinc-500">Peak value</div>{usd(shown.c.peak_fdv)}</div>
             </div>
+            <CoingeckoCredit className="mt-2 text-[11px]" />
             {picked ? (
               <div className="mt-4 grid grid-cols-[1fr_auto] gap-2 text-sm">
                 <Link href={`/seance?mint=${shown.c.token}`} className="rounded-lg bg-emerald-400 px-3 py-3 text-center font-semibold text-black hover:bg-emerald-300">
@@ -372,8 +374,8 @@ export default function NecropolisApp() {
       )}
 
       <footer className="pointer-events-none absolute right-5 hidden text-right font-mono text-[10px] text-zinc-500 sm:block sm:bottom-6">
-        <span className="pointer-events-auto">Data from{' '}
-          <a className="underline hover:text-zinc-300" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></span>
+        <span className="pointer-events-auto">
+          <a className="underline hover:text-zinc-300" href={CG_API_URL} target="_blank" rel="noreferrer">{CG_CREDIT}</a></span>
         {data && <span className="hidden xl:inline"> · snapshot {new Date(data.generated_at).toUTCString().slice(5, 22)} UTC</span>}
       </footer>
     </div>

@@ -31,7 +31,7 @@ export default async function Image() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 20, fontFamily: 'Geist Mono', fontSize: 17 }}>
             <div style={{ padding: '12px 20px', borderRadius: 12, background: SOUL, color: NIGHT }}>Hold a séance</div>
-            <div style={{ color: '#a8a49a' }}>Data from CoinGecko API</div>
+            <div style={{ color: '#a8a49a' }}>Powered by Coingecko API</div>
           </div>
         </div>
       </div>
