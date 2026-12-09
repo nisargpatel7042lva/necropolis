@@ -3,6 +3,7 @@ import type { Action } from '@solana/actions-spec';
 import { runSeance, SeanceError } from './seance';
 import { countRespects } from './solana';
 import { usd } from './epitaph';
+import { CAUSE_LABEL, dexName } from './types';
 
 const CHECK_ANOTHER = {
   type: 'post' as const,
@@ -18,10 +19,14 @@ export async function graveAction(base: string, mint: string): Promise<Action> {
     const [s, respects] = await Promise.all([runSeance(mint), countRespects(mint).catch(() => null)]);
     const pct = s.ghost_score == null ? null : Math.round(s.ghost_score * 100);
     const lines = [
+      s.buried ? `Already buried: we watched it die (${CAUSE_LABEL[s.buried.cause].toLowerCase()} within ${s.buried.died_by}).` : '',
+      !s.buried && s.reading === 'outlived' ? 'It has already outlived the first 6 hours, when 93% of launches die.' : '',
       pct == null
         ? 'Not enough ghosts yet to judge this one.'
-        : `Of the ${s.sample.k} tokens in our graveyard most like ${s.subject.symbol}, ${s.sample.dead} are dead.`,
-      `Value ${usd(s.subject.fdv_usd)} · liquidity ${usd(s.subject.reserve_usd)} · on ${s.subject.dex}.`,
+        : `Of the ${s.sample.k} tokens in our graveyard most like ${s.subject.symbol}, ${s.sample.dead} died within 6 hours.`,
+      s.track_record ? `Track record: of ${s.track_record.tokens.toLocaleString()} past launches scored ${s.track_record.band}, ${Math.round(s.track_record.died * 100)}% died.` : '',
+      s.reading === 'too_new' ? 'Too new to read well: it has barely traded yet.' : '',
+      `Value ${usd(s.subject.fdv_usd)} · liquidity ${usd(s.subject.reserve_usd)} · on ${dexName(s.subject.dex)}.`,
       ...s.flags.slice(0, 3).map((f) => `⚠ ${f}`),
       respects ? `${respects} ${respects === 1 ? 'person has' : 'people have'} paid respects onchain.` : '',
       'What happened to similar tokens, not financial advice. Powered by Coingecko API.',
@@ -29,7 +34,7 @@ export async function graveAction(base: string, mint: string): Promise<Action> {
     return {
       type: 'action',
       icon,
-      title: pct == null ? `Séance: ${s.subject.symbol}` : `Séance: ${s.subject.symbol} has a ${pct}% ghost score`,
+      title: s.buried ? `Here lies ${s.subject.symbol}: ${CAUSE_LABEL[s.buried.cause].toLowerCase()}` : pct == null ? `Séance: ${s.subject.symbol}` : `Séance: ${s.subject.symbol} has a ${pct}% ghost score`,
       description: lines.join('\n'),
       label: 'Pay respects',
       links: {

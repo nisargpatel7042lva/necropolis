@@ -8,14 +8,17 @@ import Reveal from './Reveal';
 import ShareBar from './ShareBar';
 import SiteNav from './SiteNav';
 import { AlertIcon, ArrowIcon, ExternalIcon } from './Icons';
-import { CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
-import { fetchGraveyard } from '@/lib/dataUrl';
+import { CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Survival } from '@/lib/types';
+import SurvivalCurve from './SurvivalCurve';
+import { fetchRecent, type Recent } from '@/lib/dataUrl';
 import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
 
 interface Neighbour {
   symbol: string; name: string; dex: string; pool: string; born: string;
   birth_fdv: number | null; peak_fdv: number; dead: boolean; cause: Cause | null; died_by: string | null;
+  birth_vol_h1: number | null; birth_traders: number | null; sell_share: number | null;
 }
+type Reading = 'recorded' | 'fresh' | 'too_new' | 'older' | 'outlived';
 interface Result {
   subject: {
     mint: string; name: string; symbol: string; image: string | null; dex: string; pool: string;
@@ -23,10 +26,16 @@ interface Result {
     buys_h24: number; sells_h24: number; holders: number | null; coingecko_id: string | null;
   };
   ghost_score: number | null;
-  basis: 'launch' | 'now_vs_launch';
+  reading: Reading;
+  matched_on: { fdv: number | null; dex: string; vol_h1: number | null; traders: number | null; sell_share: number | null };
+  buried: { cause: Cause; died_by: string } | null;
   sample: { k: number; dead: number; corpus: number };
+  range: { low: number; high: number } | null;
+  closeness: 'close' | 'fair' | 'loose' | null;
+  track_record: { band: string; tokens: number; died: number } | null;
   neighbours: Neighbour[];
   flags: string[];
+  survival: { dex: Survival | null; all: Survival | null };
   corpus_updated: string;
 }
 interface Backtest {
@@ -37,7 +46,9 @@ interface Backtest {
 const ALIVE = '#9ef0c9';
 const CAUSES: Cause[] = ['rug', 'pump_and_dump', 'stillborn', 'slow_bleed', 'vanished'];
 
-function verdict(g: number | null) {
+function verdict(g: number | null, r: Result) {
+  if (r.buried) return { text: 'Already buried.', tone: 'text-red-300' };
+  if (r.reading === 'outlived') return { text: 'It outlived the first 6 hours.', tone: 'text-emerald-300' };
   if (g == null) return { text: 'Not enough ghosts yet to judge.', tone: 'text-zinc-300' };
   if (g >= 0.7) return { text: 'The graveyard knows this one.', tone: 'text-red-300' };
   if (g >= 0.4) return { text: 'Many tokens like this are buried here.', tone: 'text-amber-300' };
@@ -46,6 +57,30 @@ function verdict(g: number | null) {
 
 const age = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h.toFixed(1)} h` : `${Math.round(h / 24)} days`);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+const compact = (n: number | null) => (n == null ? 'n/a' : n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(Math.round(n)));
+// One token's first trades, as the matching saw them.
+const tradeLine = (t: { traders: number | null; sell_share: number | null; vol_h1: number | null }) =>
+  `${compact(t.traders)} traders · ${t.sell_share == null ? 'no' : pct(t.sell_share)} sells · $${compact(t.vol_h1)} vol`;
+// Some symbols already start with "$".
+const tick = (symbol: string) => `$${symbol.replace(/^\$+/, '')}`;
+
+const CLOSENESS = {
+  close: ['Close', 'The 25 are near-twins of this token at launch.'],
+  fair: ['Fair', 'Similar at launch, not identical.'],
+  loose: ['Loose', 'Few launches looked like this one. Read the score with care.'],
+} as const;
+
+function readingNote(r: Result) {
+  const s = r.subject;
+  const trades = s.buys_h24 + s.sells_h24;
+  switch (r.reading) {
+    case 'recorded': return 'We watched this token launch, so it is compared on its own numbers from its first minutes, the same way the score was tested.';
+    case 'fresh': return `It is ${age(s.age_hours)} old, close to the age its lookalikes were measured at (about a minute after launch). This is when the score is sharpest.`;
+    case 'too_new': return `Only ${trades} trade${trades === 1 ? '' : 's'} so far, too few to read. It is matched on launch value and launchpad alone, which is much weaker. Summon it again in a few minutes.`;
+    case 'older': return `It is ${age(s.age_hours)} old, but its lookalikes were measured in their first minutes, and its trading has had longer to build up. Treat the score as a rough guide.`;
+    case 'outlived': return `It is ${age(s.age_hours)} old and still trading, so it already outlived the 6 hours that kill 93% of launches. The score shows how tokens that launched like it fared, not what comes next.`;
+  }
+}
 
 export default function SeanceClient({ initialMint }: { initialMint: string }) {
   const [mint, setMint] = useState(initialMint);
@@ -149,6 +184,31 @@ function Loading() {
   );
 }
 
+// How far to trust the score: its range, how alike the lookalikes are, the backtest's record
+// for scores like it, and how this token was read. Limits stay next to the number, not in a footnote.
+function HowSure({ res }: { res: Result }) {
+  const rows: [string, string, string][] = [];
+  if (res.range) rows.push(['Range', res.range.high - res.range.low < 0.005 ? pct(res.range.low) : `${pct(res.range.low)}–${pct(res.range.high)}`, 'The score with 15 to 50 lookalikes instead of 25.']);
+  if (res.closeness) rows.push(['Match', CLOSENESS[res.closeness][0], CLOSENESS[res.closeness][1]]);
+  if (res.track_record) rows.push(['Track record', `${pct(res.track_record.died)} died`, `Of ${res.track_record.tokens.toLocaleString()} past launches scored ${res.track_record.band} in our backtest, ${pct(res.track_record.died)} died within 6 hours.`]);
+  return (
+    <div className="mt-4 rounded-xl border border-zinc-800 p-3.5">
+      <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-500">How sure is this?</h3>
+      {rows.length > 0 && (
+        <dl className="mt-2.5 space-y-2 text-sm">
+          {rows.map(([k, val, hint]) => (
+            <div key={k} className="grid grid-cols-[6.5rem_1fr] gap-x-3">
+              <dt className="text-zinc-500">{k}</dt>
+              <dd><span className="font-mono text-zinc-100">{val}</span> <span className="text-xs text-zinc-500">{hint}</span></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className={`mt-3 text-xs leading-relaxed ${res.reading === 'too_new' || res.reading === 'older' ? 'text-amber-200/80' : 'text-zinc-400'}`}>{readingNote(res)}</p>
+    </div>
+  );
+}
+
 // The token's live chart, embedded from GeckoTerminal (Coingecko's onchain site, a TradingView chart).
 // The embed carries its own "Powered by GeckoTerminal" credit, as the attribution guide asks.
 // It loads in the visitor's browser, so it costs none of our API calls.
@@ -163,7 +223,7 @@ function PriceChart({ s }: { s: Result['subject'] }) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-900 px-5 py-4 sm:px-6">
         <div>
           <h2 className="font-serif text-xl text-zinc-100">Price chart</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">${s.symbol} on {dexName(s.dex)} · live</p>
+          <p className="mt-0.5 text-xs text-zinc-500">{tick(s.symbol)} on {dexName(s.dex)} · live</p>
         </div>
         <a className="btn btn-secondary px-3.5 py-2 text-xs" href={more.href} target="_blank" rel="noreferrer">
           {more.label} <ExternalIcon />
@@ -181,7 +241,7 @@ function PriceChart({ s }: { s: Result['subject'] }) {
 }
 
 function ResultView({ res }: { res: Result }) {
-  const v = verdict(res.ghost_score);
+  const v = verdict(res.ghost_score, res);
   const s = res.subject;
   const [showAll, setShowAll] = useState(false);
   const listed = showAll ? res.neighbours : res.neighbours.slice(0, 8);
@@ -200,9 +260,11 @@ function ResultView({ res }: { res: Result }) {
   );
   const origin = typeof window === 'undefined' ? 'https://solana-necropolis.vercel.app' : window.location.origin;
   const shareUrl = `${origin}/grave/${s.mint}`;
-  const shareText = res.ghost_score == null
+  const shareText = res.buried
+    ? `${tick(s.symbol)} is already in the Necropolis: ${CAUSE_LABEL[res.buried.cause].toLowerCase()} within ${res.buried.died_by}. ${res.sample.dead} of its ${res.sample.k} closest lookalikes died too.`
+    : res.ghost_score == null
     ? `I held a séance for $${s.symbol} on Necropolis.`
-    : `$${s.symbol} has a ${pct(res.ghost_score)} ghost score: ${res.sample.dead} of its ${res.sample.k} closest lookalikes died within 6 hours. Ask the dead before you ape.`;
+    : `${tick(s.symbol)} has a ${pct(res.ghost_score)} ghost score: ${res.sample.dead} of its ${res.sample.k} closest lookalikes died within 6 hours. Ask the dead before you ape.`;
 
   return (
     <section className="mt-8 grid gap-6 lg:grid-cols-12 lg:items-start">
@@ -221,6 +283,11 @@ function ResultView({ res }: { res: Result }) {
             {res.ghost_score != null && <Dial value={res.ghost_score} className="h-28 w-28 sm:h-32 sm:w-32" />}
             <div>
               <p className={`font-serif text-2xl leading-snug ${v.tone}`}>{v.text}</p>
+              {res.buried && (
+                <p className="mt-2 text-sm text-zinc-300">
+                  We watched it die: <span style={{ color: CAUSE_COLOR[res.buried.cause] }}>{CAUSE_LABEL[res.buried.cause].toLowerCase()}</span> within {res.buried.died_by}.
+                </p>
+              )}
               {res.ghost_score != null && (
                 <p className="mt-2 text-sm text-zinc-400">
                   <span className="font-mono text-zinc-200">{res.sample.dead}</span> of its <span className="font-mono text-zinc-200">{res.sample.k}</span> closest lookalikes died within 6 hours.
@@ -252,11 +319,7 @@ function ResultView({ res }: { res: Result }) {
               ))}
             </ul>
           )}
-          {res.basis === 'now_vs_launch' && (
-            <p className="mt-4 text-xs leading-relaxed text-zinc-500">
-              This token is {age(s.age_hours)} old, so we compare its trading today with other tokens&apos; first hour. The score is sharpest for tokens under an hour old.
-            </p>
-          )}
+          <HowSure res={res} />
           <CoingeckoCredit className="mt-4" />
         </Reveal>
 
@@ -301,10 +364,47 @@ function ResultView({ res }: { res: Result }) {
           </ul>
         </Reveal>
 
+        {res.survival.all && (
+          <Reveal className="card p-5 sm:p-6">
+            <h2 className="font-serif text-xl text-zinc-100">How long launches like it last</h2>
+            <p className="mt-1 text-sm text-zinc-400">
+              {res.survival.dex && res.survival.dex['1h'].alive != null && res.survival.dex['6h'].alive != null
+                ? <>Of {res.survival.dex['1h'].n.toLocaleString()} {dexName(s.dex)} launches we watched, {pct(res.survival.dex['1h'].alive)} were still trading after an hour and {pct(res.survival.dex['6h'].alive)} after six.</>
+                : <>Every Solana launch we watched: most are gone within hours.</>}
+            </p>
+            <SurvivalCurve
+              className="mt-4"
+              lines={[
+                ...(res.survival.dex ? [{ label: `${dexName(s.dex)} launches`, color: ALIVE, data: res.survival.dex }] : []),
+                { label: 'All Solana launches', color: '#71717a', data: res.survival.all, dashed: true },
+              ]}
+            />
+            <CoingeckoCredit className="mt-3" prefix="From our crawl of every new Solana pool. " />
+          </Reveal>
+        )}
+
         <Reveal className="card overflow-hidden" delay={60}>
-          <div className="flex items-baseline justify-between border-b border-zinc-900 px-5 py-4 sm:px-6">
-            <h2 className="font-serif text-xl text-zinc-100">Its closest relatives</h2>
-            <span className="hidden text-xs text-zinc-500 sm:inline">value at birth → peak</span>
+          <div className="border-b border-zinc-900 px-5 py-4 sm:px-6">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-serif text-xl text-zinc-100">Its closest relatives</h2>
+              <span className="hidden text-xs text-zinc-500 sm:inline">value at birth → peak</span>
+            </div>
+            <details className="group mt-2 text-sm text-zinc-400">
+              <summary className="cursor-pointer list-none text-xs text-zinc-500 underline decoration-zinc-700 underline-offset-2 hover:text-zinc-300">Why these {res.sample.k}, and why they matter</summary>
+              <p className="mt-2 leading-relaxed">
+                {res.reading === 'too_new'
+                  ? 'This token has barely traded, so these are the launches closest to it in launch value on the same launchpad.'
+                  : 'These are the launches whose first minutes looked most like this one: launch value, launchpad, how many traders, how much volume, and how many trades were sells.'}
+                {' '}A token that starts like a thousand dead ones starts with their odds. Each one links to its own chart, so you can check the evidence yourself.
+              </p>
+            </details>
+          </div>
+          <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 bg-zinc-900/40 px-5 py-3 sm:px-6">
+            <span className="h-8 w-1.5 rounded-full bg-zinc-300" />
+            <span className="min-w-0">
+              <span className="block truncate text-sm text-zinc-100">{s.symbol} <span className="text-xs text-zinc-500">this token{res.reading === 'recorded' ? ', at launch' : ', now'}</span></span>
+              <span className="block font-mono text-[11px] leading-snug text-zinc-400">{usd(res.matched_on.fdv)} · {tradeLine(res.matched_on)}</span>
+            </span>
           </div>
           <ul className="divide-y divide-zinc-900">
             {listed.map((n) => (
@@ -316,9 +416,12 @@ function ResultView({ res }: { res: Result }) {
                   className="group grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-0.5 px-5 py-3 transition hover:bg-zinc-900/60 sm:grid-cols-[auto_1fr_auto_8.5rem] sm:px-6"
                 >
                   <span className="row-span-2 h-8 w-1.5 rounded-full sm:row-span-1" style={{ background: n.dead && n.cause ? CAUSE_COLOR[n.cause] : ALIVE }} />
-                  <span className="min-w-0 truncate">
-                    <span className="font-medium text-zinc-100 group-hover:underline">{n.symbol}</span>
-                    <span className="ml-2 text-xs text-zinc-500">{dexName(n.dex)}</span>
+                  <span className="min-w-0" title={`At launch: ${usd(n.birth_fdv)} · ${tradeLine({ traders: n.birth_traders, sell_share: n.sell_share, vol_h1: n.birth_vol_h1 })} on ${dexName(n.dex)}`}>
+                    <span className="block truncate">
+                      <span className="font-medium text-zinc-100 group-hover:underline">{n.symbol}</span>
+                      <span className="ml-2 text-xs text-zinc-500">{dexName(n.dex)}</span>
+                    </span>
+                    <span className="hidden font-mono text-[11px] leading-snug text-zinc-500 sm:block">{tradeLine({ traders: n.birth_traders, sell_share: n.sell_share, vol_h1: n.birth_vol_h1 })}</span>
                   </span>
                   <span className={`text-right text-xs sm:order-last ${n.dead ? 'text-red-300' : 'text-emerald-300'}`}>
                     {n.dead && n.cause ? `${CAUSE_LABEL[n.cause]}, <${n.died_by}` : n.died_by ? `died <${n.died_by}` : 'alive at 6h'}
@@ -340,7 +443,7 @@ function ResultView({ res }: { res: Result }) {
         </Reveal>
 
         <p className="px-1 text-xs leading-relaxed text-zinc-500">
-          This is what happened to similar tokens, not a prediction or financial advice. Matched on value, launchpad and how the first trades went.
+          This is what happened to similar tokens, not a prediction or financial advice. Limits: our crawl started on 4 Dec 2026, so it covers a few days of launches; lookalikes are measured about a minute after launch; and a low score is still not a green light, since most launches die anyway.
           <a href={CG_API_URL} className="underline hover:text-zinc-300" target="_blank" rel="noreferrer">{CG_CREDIT}</a>.
         </p>
       </div>
@@ -350,13 +453,13 @@ function ResultView({ res }: { res: Result }) {
 
 // Before any séance: recent tokens to try, and how well the score has held up.
 function Start({ onPick }: { onPick: (mint: string) => void }) {
-  const [recent, setRecent] = useState<Necropolis['living'] | null>(null);
+  const [recent, setRecent] = useState<Recent['living'] | null>(null);
   const [bt, setBt] = useState<Backtest | null>(null);
   const [now, setNow] = useState(0);
   useEffect(() => {
-    fetchGraveyard().then((d: Necropolis) => {
+    fetchRecent().then((d) => {
       setNow(Date.now());
-      setRecent([...d.living].sort((a, b) => Date.parse(b.born) - Date.parse(a.born)).slice(0, 6));
+      setRecent(d.living.slice(0, 6));
     }).catch(() => setRecent([]));
     fetch('/backtest.json').then((r) => r.json()).then(setBt).catch(() => {});
   }, []);

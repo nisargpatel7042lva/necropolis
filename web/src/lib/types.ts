@@ -31,6 +31,8 @@ export interface Living extends TokenBase {
   last_check: string;
 }
 
+export type Survival = Record<'1h' | '6h' | '24h' | '72h' | '7d', { n: number; alive: number | null }>;
+
 export interface Launchpad {
   births: number;
   at: Record<string, { checked: number; dead: number }>;
@@ -41,6 +43,8 @@ export interface Necropolis {
   source: string;
   totals: { births: number; corpses: number; living: number; checks: number };
   launchpads: Record<string, Launchpad>;
+  // Share still alive at each age, per launchpad id and 'all' (see scripts/build-data.mjs).
+  survival?: Record<string, Survival>;
   corpses: Corpse[];
   living: Living[];
   // Browser snapshot only: full per-cause counts and how many graves were sampled.

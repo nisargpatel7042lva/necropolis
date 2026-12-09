@@ -19,7 +19,8 @@ const STONE_W = 0.56;
 const PLINTH_H = 0.12;
 
 // Phones and tablets get a lighter scene: no shadows, fewer trees, one mist layer.
-const isLite = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse), (max-width: 640px)').matches;
+const isLite = () => typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse), (max-width: 640px)').matches
+  || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
 
 // Deterministic pseudo-random numbers so the scenery doesn't reshuffle on every render.
 function rng(seed: number) {
@@ -540,7 +541,7 @@ function CameraRig({ focus, zoom, interruptedRef }: {
   return null;
 }
 
-function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHover, onDistrict, onGround }: {
+function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHover, onDistrict, onGround, onFail }: {
   city: City;
   hidden: Set<Cause>;
   selected: Grave | null;
@@ -551,13 +552,16 @@ function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHov
   onHover: (g: Grave | null) => void;
   onDistrict: (d: District) => void;
   onGround: (x: number, z: number) => void;
+  // The GPU gave up (context lost): the app switches to the flat graveyard.
+  onFail?: () => void;
 }) {
   const lite = useMemo(() => isLite(), []);
   // Set when the visitor starts dragging, scrolling or pinching: cancels any camera flight.
   const interrupted = useRef(false);
   const span = useMemo(() => Math.max(30, ...city.districts.map((d) => Math.hypot(d.x, d.z) + d.radius)), [city]);
   return (
-    <Canvas shadows={!lite} camera={{ position: [span * 1.6, span * 1.3, span * 1.6], fov: lite ? 55 : 45, far: 1200 }} dpr={lite ? [1, 1.5] : [1, 2]}>
+    <Canvas shadows={!lite} camera={{ position: [span * 1.6, span * 1.3, span * 1.6], fov: lite ? 55 : 45, far: 1200 }} dpr={lite ? [1, 1.5] : [1, 2]}
+      onCreated={({ gl }) => gl.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); onFail?.(); }, { once: true })}>
       <color attach="background" args={['#101c22']} />
       <fog attach="fog" args={['#13222a', 35, lite ? 160 : 210]} />
       <ambientLight intensity={0.45} />

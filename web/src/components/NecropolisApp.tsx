@@ -3,7 +3,8 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Mark } from './Mark';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import FlatGraveyard from './FlatGraveyard';
 import { epitaph, usd } from '@/lib/epitaph';
 import { buildCity, type District, type Grave } from '@/lib/cityLayout';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
@@ -15,6 +16,24 @@ const CityScene = dynamic(() => import('./CityScene'), {
   ssr: false,
   loading: () => <Loading />,
 });
+
+// Can this browser draw 3D at all? Checked once, before loading three.js.
+function hasWebGL() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+// If the 3D scene throws (driver bugs, out of memory), show the flat graveyard instead of a blank page.
+class SceneBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFail(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 function Loading() {
   return <div className="grid h-full place-items-center font-serif text-xl italic text-zinc-500">Digging graves…</div>;
@@ -41,6 +60,22 @@ export default function NecropolisApp() {
   const [panel, setPanel] = useState<'causes' | 'plots' | 'help' | null>(null);
   const [zoom, setZoom] = useState<Zoom | null>(null);
   const [touch, setTouch] = useState(false);
+  // 'flat' when the device can't draw 3D, or the visitor asked for the lighter view.
+  const [view, setView] = useState<'3d' | 'flat' | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const [canGL, setCanGL] = useState(false);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('necropolis-view');
+    // Deciding the view needs the browser: there is no WebGL on the server.
+    const gl = hasWebGL();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCanGL(gl);
+    if (!gl) { setView('flat'); setWhy('This browser can’t draw 3D, so here is the flat graveyard.'); }
+    else setView(saved === 'flat' ? 'flat' : '3d');
+  }, []);
+  const failTo2D = useCallback(() => { setView('flat'); setWhy('The 3D view stopped working on this device, so here is the flat graveyard.'); }, []);
+  const switchView = (v: '3d' | 'flat') => { setView(v); setWhy(null); localStorage.setItem('necropolis-view', v); };
 
   useEffect(() => {
     fetchGraveyard()
@@ -158,15 +193,19 @@ export default function NecropolisApp() {
     { id: 'out', icon: '−', label: 'Out', act: () => setZoom({ factor: 1.6, key: Date.now() }) },
     { id: 'home', icon: '⌂', label: 'Overview', act: () => { setPanel(null); overview(); } },
     { id: 'help', icon: '?', label: 'Help', on: panel === 'help', act: () => flip('help') },
-  ];
+  // The flat view has no camera: drop the camera buttons there.
+  ].filter((b) => view !== 'flat' || !['in', 'out', 'home', 'plots'].includes(b.id));
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#06080a] text-zinc-200">
       <div className="absolute inset-0">
-        {city && (
-          <CityScene city={city} hidden={hidden} selected={picked} hovered={hovered} focus={focus}
-            zoom={zoom} onPick={pick} onHover={setHovered} onDistrict={(d) => { setPanel(null); toDistrict(d); }} onGround={toGround} />
+        {city && view === '3d' && (
+          <SceneBoundary onFail={failTo2D}>
+            <CityScene city={city} hidden={hidden} selected={picked} hovered={hovered} focus={focus}
+              zoom={zoom} onPick={pick} onHover={setHovered} onDistrict={(d) => { setPanel(null); toDistrict(d); }} onGround={toGround} onFail={failTo2D} />
+          </SceneBoundary>
         )}
+        {city && view === 'flat' && <FlatGraveyard city={city} hidden={hidden} selected={picked} onPick={setPicked} note={why} onTry3D={canGL ? () => switchView('3d') : undefined} />}
         {error && <div className="grid h-full place-items-center p-6 text-center font-mono text-sm text-red-400">Could not load the graveyard: {error}</div>}
         {!data && !error && <Loading />}
       </div>
@@ -265,6 +304,9 @@ export default function NecropolisApp() {
                 ))}
               </ul>
               <p className="mt-3 border-t border-zinc-800 px-1 pt-2 text-xs leading-relaxed text-zinc-500">
+                {view === '3d'
+                  ? <>Slow device? <button onClick={() => { setPanel(null); switchView('flat'); }} className="text-emerald-300 underline">Switch to the flat view</button>.{' '}</>
+                  : <><button onClick={() => { setPanel(null); switchView('3d'); }} className="text-emerald-300 underline">Try the 3D view</button>.{' '}</>}
                 Looking for one token? Search its name at the top, or open Launchpads to fly to its plot.{' '}
                 <button onClick={() => { setPanel(null); setTour(0); }} className="text-emerald-300 underline">Replay the guide</button>
               </p>

@@ -14,3 +14,14 @@ export async function fetchGraveyard(): Promise<Necropolis> {
   if (bundled.status === 'fulfilled') return bundled.value;
   throw new Error('The graveyard data could not be loaded.');
 }
+
+export interface Recent { generated_at: string; living: { token: string; symbol: string; name: string; dex: string; born: string }[] }
+
+// The newest tokens, for the séance start page: published copy or bundled, whichever is newer.
+export async function fetchRecent(): Promise<Recent> {
+  const get = (url: string) => fetch(url).then((r) => (r.ok ? (r.json() as Promise<Recent>) : Promise.reject(new Error(String(r.status)))));
+  const [fresh, bundled] = await Promise.allSettled([get(`${DATA_URL}/recent.json`), get('/recent.json')]);
+  if (fresh.status === 'fulfilled' && (bundled.status === 'rejected' || fresh.value.generated_at >= bundled.value.generated_at)) return fresh.value;
+  if (bundled.status === 'fulfilled') return bundled.value;
+  throw new Error('The newest tokens could not be loaded.');
+}

@@ -12,6 +12,8 @@ const OUT = OUT_DIR ? path.join(OUT_DIR, 'corpus.json') : path.join(root, 'web',
 const LIGHT = OUT_DIR ? path.join(OUT_DIR, 'necropolis.json') : path.join(root, 'web', 'public', 'necropolis.json'); // sample for the browser
 const SHOWN = 2500;
 const LABELS = ['1h', '6h', '24h', '72h', '7d'];
+const HOURS = { '1h': 1, '6h': 6, '24h': 24, '72h': 72, '7d': 168 };
+const NOW = Date.now();
 
 const read = (f) => {
   const p = path.join(DATA, f);
@@ -53,6 +55,11 @@ function causeOfDeath(e, peakFdv, peakReserve, lastCheck) {
 const corpses = [];
 const living = [];
 const pads = {};
+// Survival by age, Kaplan-Meier style: at each check, of the tokens alive at the check
+// before (and old enough, and not missed by the crawler), the share still alive; the curve
+// is the running product. Later checks only cover older launches, so a plain share per
+// check would mix cohorts.
+const tally = { all: Object.fromEntries(LABELS.map((l) => [l, { risk: 0, alive: 0 }])) };
 for (const e of byPool.values()) {
   const b = e.birth;
   const pad = (pads[b.dex] ??= { births: 0, at: Object.fromEntries(LABELS.map((l) => [l, { checked: 0, dead: 0 }])) });
@@ -67,6 +74,14 @@ for (const e of byPool.values()) {
     pad.at[l].checked++;
     const dead = diedAt !== null || isDead(c, b, peakFdv);
     if (dead) { pad.at[l].dead++; diedAt ??= l; }
+  }
+  const sv = (tally[b.dex] ??= Object.fromEntries(LABELS.map((l) => [l, { risk: 0, alive: 0 }])));
+  const diedIdx = diedAt ? LABELS.indexOf(diedAt) : Infinity;
+  for (let i = 0; i < LABELS.length && i <= diedIdx; i++) {
+    const l = LABELS[i];
+    if (NOW - Date.parse(b.created_at) < (HOURS[l] + 1) * 3600e3) break; // not that old yet
+    if (i < diedIdx && !e.checks[l]) break; // fate at this age unknown
+    for (const s of [sv, tally.all]) { s[l].risk++; if (i < diedIdx) s[l].alive++; }
   }
   const t = tokens.get(b.token);
   const base = {
@@ -86,17 +101,37 @@ for (const e of byPool.values()) {
   }
 }
 
+// Per launchpad (and all): { label: { n, alive } } with alive the estimated share still
+// alive at that age, null where fewer than 30 tokens were at risk.
+const survival = Object.fromEntries(Object.entries(tally).map(([k, t]) => {
+  let p = 1;
+  return [k, Object.fromEntries(LABELS.map((l) => {
+    if (p == null || t[l].risk < 30) { p = null; return [l, { n: t[l].risk, alive: null }]; }
+    p *= t[l].alive / t[l].risk;
+    return [l, { n: t[l].risk, alive: Number(p.toFixed(4)) }];
+  }))];
+}));
+
 const out = {
   generated_at: new Date().toISOString(),
   source: 'Coingecko API (onchain / GeckoTerminal), Solana network',
   totals: { births: births.length, corpses: corpses.length, living: living.length, checks: checks.length },
   launchpads: pads,
+  survival,
   corpses: corpses.sort((a, z) => (z.peak_fdv ?? 0) - (a.peak_fdv ?? 0)),
   // Newest first. Every survivor stays: the séance needs them as much as the dead.
   living: living.sort((a, z) => Date.parse(z.born) - Date.parse(a.born)),
 };
+// The corpus is server-only and loaded on every cold start of the séance, so keep it lean:
+// four significant digits are plenty for log-scale matching, and the séance never reads
+// socials or mint authority (the browser sample below keeps them for epitaphs).
+const lean = (t) => {
+  const { socials, mint_authority, ...rest } = t;
+  for (const k of Object.keys(rest)) if (typeof rest[k] === 'number' && !Number.isInteger(rest[k])) rest[k] = Number(rest[k].toPrecision(4));
+  return rest;
+};
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(OUT, JSON.stringify(out));
+fs.writeFileSync(OUT, JSON.stringify({ ...out, corpses: out.corpses.map(lean), living: out.living.map(lean) }));
 
 // The browser gets every count but only a sample of graves: the richest 300 dead,
 // plus an even spread of the rest, so the city keeps the real mix of causes.
@@ -109,6 +144,12 @@ const spread = [];
 for (let i = 0; i < rest.length && spread.length < SHOWN - top.length; i += step) spread.push(rest[Math.floor(i)]);
 const light = { ...out, cause_counts: causeCounts, shown: top.length + spread.length, corpses: [...top, ...spread], living: out.living.slice(0, 600) };
 fs.writeFileSync(LIGHT, JSON.stringify(light));
+// The séance start page only lists the newest tokens: a few hundred bytes instead of the sample.
+const RECENT = OUT_DIR ? path.join(OUT_DIR, 'recent.json') : path.join(root, 'web', 'public', 'recent.json');
+fs.writeFileSync(RECENT, JSON.stringify({
+  generated_at: out.generated_at,
+  living: out.living.slice(0, 12).map(({ token, symbol, name, dex, born }) => ({ token, symbol, name, dex, born })),
+}));
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0);
 console.log(`corpus.json: ${out.totals.births} births, ${out.totals.corpses} corpses, ${out.totals.living} living, ${kb(OUT)} KB`);
 console.log(`necropolis.json: ${light.shown} graves shown, ${light.living.length} living, ${kb(LIGHT)} KB`);

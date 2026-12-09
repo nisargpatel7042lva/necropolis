@@ -20,9 +20,9 @@ It is for people who trade new launches on pump.fun, PumpSwap, LetsBonk, Meteora
 
 | | |
 |---|---|
-| **Hold a séance** | Paste a mint address. We find the 25 tokens in the graveyard that looked most like it in their first hour and show how each one ended. The share that died is the ghost score. Next to it: the token's live price chart, its warning signs, and every one of the 25 lookalikes, with links. |
-| **Walk the graveyard** | A 3D city with one district per launchpad. Each stone is a dead token. Its height is the value it reached before it died, and its colour is how it died. Green lights are the few still alive. Click a stone to read its epitaph. |
-| **Share a warning** | Every séance has a share card for X and Telegram, and every grave link unfolds into a picture card with its score. |
+| **Hold a séance** | Paste a mint address. We find the 25 tokens in the graveyard that looked most like it in their first minutes and show how each one ended. The share that died is the ghost score. Next to it: how sure the score is, the token's live price chart, its warning signs, how long launches on its launchpad last, and every one of the 25 lookalikes with the numbers they were matched on. |
+| **Walk the graveyard** | A 3D city with one district per launchpad. Each stone is a dead token. Its height is the value it reached before it died, and its colour is how it died. Green lights are the few still alive. Click a stone to read its epitaph. Devices that can't draw 3D get a flat graveyard with the same stones. |
+| **Share a warning** | A séance link unfolds on X, Telegram and Discord into a card with the token's name and ghost score. On X it can also unfold into a Blink, where people can run a séance or pay respects. |
 | **Pay respects onchain** | Leave an "F" on a token's grave, from the site or straight from X through a Blink. The count of F's per grave is read back from the chain. |
 
 ![Séance result](docs/screenshots/seance.png)
@@ -129,6 +129,29 @@ We backtested it walk-forward on our own crawl: each token was scored at its bir
 | 24 hours | 7,854 | 92.1% | 0.54 | **0.78** | 32.6% | 2.3% |
 
 Launch numbers alone barely beat a coin flip, because almost every launch looks the same at birth. How the first trades went is a real signal. It is a filter, not an oracle: it reliably marks the launches that are almost certainly dead, and points to the few worth a look.
+
+### How sure is a score?
+
+Every séance shows its limits next to the number, not in a footnote:
+
+- **Range.** The score again with 15 and 50 lookalikes. Matching is stable: widening the neighbourhood by 10% moves the score by about 1 point (5 at worst in 1 of 10 tokens).
+- **Match.** How alike the 25 really are, from the distance to the 25th against the usual spread: close, fair or loose.
+- **Track record.** What happened in the backtest to past launches that scored in the same band, for example "of 3,043 launches scored 90–96%, 93% died".
+- **How the token was read.** Our lookalikes were recorded about a minute after launch, so the séance says how fair the comparison is:
+
+| Reading | When | What the séance does |
+|---|---|---|
+| Recorded | We watched this token launch | Compares it on its own numbers from launch, exactly as the backtest did, at any age. If it already died, it says so and how. |
+| Fresh | Under 15 minutes old | Compares its live numbers. This is where the score is sharpest. |
+| Too new | Fewer than 5 trades | Its trading says nothing yet, so it matches on launch value and launchpad only, shows that weaker model's track record, and asks you to come back in a few minutes. |
+| Older | 15 minutes to 6 hours | Compares its live numbers with lookalikes' first minutes, and labels the score a rough guide. |
+| Outlived | Over 6 hours old | Says it has already outlived the window the score is about, and that the score shows how tokens that launched like it fared. |
+
+**Limits, stated plainly:** the crawl started on 4 Dec 2026, so it covers days of launches, not months; there is no 7-day survival point yet; a low score is not a green light, since most launches die anyway; and the score says what happened to similar tokens, not what this one will do.
+
+### How long launches last
+
+The landing page and every séance show a survival curve by launchpad: the share of launches still trading at 1h, 6h, 24h and 72h. It is a running product of each check's survival (Kaplan-Meier style), so launches too young for a check, or missed by the crawler, don't skew it. Across all launches: 58% are alive at 1 hour, about 7% at 6 hours, and the few that pass 6 hours mostly keep going.
 
 ## How Coingecko API is used
 

@@ -7,6 +7,7 @@ import Dial from './Dial';
 import Reveal from './Reveal';
 import { AlertIcon, ArrowIcon, CheckIcon } from './Icons';
 import SiteNav from './SiteNav';
+import SurvivalCurve, { type CurveLine } from './SurvivalCurve';
 import { CAUSE_ART, CAUSE_BLURB, CAUSE_COLOR, CAUSE_LABEL, dexName, type Cause, type Necropolis } from '@/lib/types';
 import { fetchGraveyard } from '@/lib/dataUrl';
 import CoingeckoCredit, { CG_API_URL, CG_CREDIT } from './CoingeckoCredit';
@@ -38,6 +39,19 @@ export default function Landing() {
       .map((r) => ({ ...r, rate: r.dead / r.checked }))
       .sort((a, b) => b.rate - a.rate)
       .slice(0, 7);
+  }, [data]);
+
+  // How long launches last: all of them, plus the three busiest launchpads.
+  const curves = useMemo(() => {
+    const sv = data?.survival;
+    if (!data || !sv?.all) return [];
+    const colors = ['#9ef0c9', '#7dd3fc', '#f0abfc'];
+    const busiest = Object.entries(data.launchpads).sort((a, b) => b[1].births - a[1].births).map(([dex]) => dex)
+      .filter((dex) => sv[dex]?.['6h']?.alive != null).slice(0, 3);
+    return [
+      { label: 'All Solana launches', color: '#e4e4e7', data: sv.all },
+      ...busiest.map((dex, i) => ({ label: dexName(dex), color: colors[i], data: sv[dex], dashed: true })),
+    ] as CurveLine[];
   }, [data]);
 
   const example = data?.living.find((l) => l.dex === 'pump-fun')?.token ?? data?.living[0]?.token;
@@ -237,6 +251,29 @@ export default function Landing() {
             ))}
           </div>
           <CoingeckoCredit className="mt-4" prefix="Our data is still growing: these numbers move as more 6-hour, 24-hour and 7-day checks come in. " />
+        </section>
+      )}
+
+      {/* Survival curve */}
+      {curves.length > 0 && (
+        <section className="mx-auto max-w-6xl px-5 py-12 sm:px-6 sm:py-16">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <Reveal className="lg:col-span-4">
+              <p className="eyebrow">How long they last</p>
+              <h2 className="mt-3 font-serif text-4xl font-semibold text-zinc-50 sm:text-5xl">The six-hour cliff.</h2>
+              <p className="mt-3 text-zinc-400">
+                Share of launches still trading at each age.
+                {curves[0].data['1h'].alive != null && curves[0].data['6h'].alive != null && (
+                  <> Over half make it through the first hour ({Math.round(curves[0].data['1h'].alive * 100)}%). By six hours only {(curves[0].data['6h'].alive * 100).toFixed(0)}% are left, and the few that pass six hours mostly keep going.</>
+                )}
+              </p>
+              <p className="mt-3 text-sm text-zinc-500">That is why the séance asks about the first six hours: it is where the dying happens.</p>
+            </Reveal>
+            <Reveal className="card p-5 sm:p-6 lg:col-span-8" delay={80}>
+              <SurvivalCurve lines={curves} />
+              <CoingeckoCredit className="mt-3" prefix="Counted from every launch we checked at that age. Points with fewer than 30 tokens are left out. " />
+            </Reveal>
+          </div>
         </section>
       )}
 
