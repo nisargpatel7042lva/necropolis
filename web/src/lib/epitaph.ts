@@ -1,5 +1,12 @@
 import { CAUSE_LABEL, type Corpse } from './types';
 
+// "a 72% ghost score" but "an 88% ghost score": percentages said with a vowel sound
+// (8, 11, 18, 80 to 89) take "an". Takes a whole-number percentage.
+export function aPct(p: number): string {
+  const n = Math.round(p);
+  return `${n === 8 || n === 11 || n === 18 || (n >= 80 && n <= 89) ? 'an' : 'a'} ${n}%`;
+}
+
 export function usd(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '?';
   if (n >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { usd } from '@/lib/epitaph';
+import { aPct, usd } from '@/lib/epitaph';
 import Dial from './Dial';
 import PayRespects from './PayRespects';
 import Reveal from './Reveal';
@@ -264,7 +264,7 @@ function ResultView({ res }: { res: Result }) {
     ? `${tick(s.symbol)} is already in the Necropolis: ${CAUSE_LABEL[res.buried.cause].toLowerCase()} within ${res.buried.died_by}. ${res.sample.dead} of its ${res.sample.k} closest lookalikes died too.`
     : res.ghost_score == null
     ? `I held a séance for $${s.symbol} on Necropolis.`
-    : `${tick(s.symbol)} has a ${pct(res.ghost_score)} ghost score: ${res.sample.dead} of its ${res.sample.k} closest lookalikes died within 6 hours. Ask the dead before you ape.`;
+    : `${tick(s.symbol)} has ${aPct(res.ghost_score * 100)} ghost score: ${res.sample.dead} of its ${res.sample.k} closest lookalikes died within 6 hours. Ask the dead before you ape.`;
 
   return (
     <section className="mt-8 grid gap-6 lg:grid-cols-12 lg:items-start">

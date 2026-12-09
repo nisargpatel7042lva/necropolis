@@ -2,7 +2,7 @@ import 'server-only';
 import type { Action } from '@solana/actions-spec';
 import { runSeance, SeanceError } from './seance';
 import { countRespects } from './solana';
-import { usd } from './epitaph';
+import { aPct, usd } from './epitaph';
 import { CAUSE_LABEL, dexName } from './types';
 
 const CHECK_ANOTHER = {
@@ -34,7 +34,7 @@ export async function graveAction(base: string, mint: string): Promise<Action> {
     return {
       type: 'action',
       icon,
-      title: s.buried ? `Here lies ${s.subject.symbol}: ${CAUSE_LABEL[s.buried.cause].toLowerCase()}` : pct == null ? `Séance: ${s.subject.symbol}` : `Séance: ${s.subject.symbol} has a ${pct}% ghost score`,
+      title: s.buried ? `Here lies ${s.subject.symbol}: ${CAUSE_LABEL[s.buried.cause].toLowerCase()}` : pct == null ? `Séance: ${s.subject.symbol}` : `Séance: ${s.subject.symbol} has ${aPct(pct)} ghost score`,
       description: lines.join('\n'),
       label: 'Pay respects',
       links: {

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import SeanceClient from '@/components/SeanceClient';
 import { MINT_RE, runSeance } from '@/lib/seance';
 import { CAUSE_LABEL } from '@/lib/types';
+import { aPct } from '@/lib/epitaph';
 
 // A shared séance link previews as that token's card: its symbol and ghost score in the
 // title, and a 1200x630 image. If the séance is slow, fall back to a generic title rather
@@ -18,7 +19,7 @@ export async function generateMetadata({ searchParams }: PageProps<'/seance'>): 
   const pct = s?.ghost_score == null ? null : Math.round(s.ghost_score * 100);
   const title = !s ? 'A séance for this token'
     : s.buried ? `${sym} is already buried: ${CAUSE_LABEL[s.buried.cause].toLowerCase()}`
-    : pct == null ? `A séance for ${sym}` : `${sym} has a ${pct}% ghost score`;
+    : pct == null ? `A séance for ${sym}` : `${sym} has ${aPct(pct)} ghost score`;
   const description = s && s.sample.k
     ? `${s.sample.dead} of the ${s.sample.k} Solana tokens that looked most like ${sym} died within 6 hours. See every one of them. Powered by Coingecko API.`
     : 'What happened to the 25 Solana tokens that looked most like this one. Powered by Coingecko API.';
