@@ -136,8 +136,15 @@ function CauseGraves({ cause, graves, tex, visible, lite, onPick, onHover }: {
         args={[stoneGeo, undefined, n]}
         castShadow={!ghost && !lite}
         receiveShadow={!lite}
-        onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.delta > 5) return; if (e.instanceId != null && visible) onPick(graves[e.instanceId]); }}
-        onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); if (e.instanceId != null && visible) { onHover(graves[e.instanceId]); document.body.style.cursor = 'pointer'; } }}
+        // A finger dragging or pinching is moving the camera, not pointing at a stone: only a
+        // tap opens a grave (a finger wobbles more than a mouse, so allow more travel), and
+        // touch never counts as hovering.
+        onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (e.delta > ((e.nativeEvent as PointerEvent).pointerType === 'touch' ? 12 : 5)) return; if (e.instanceId != null && visible) onPick(graves[e.instanceId]); }}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => {
+          e.stopPropagation();
+          if (e.pointerType === 'touch') return;
+          if (e.instanceId != null && visible) { onHover(graves[e.instanceId]); document.body.style.cursor = 'pointer'; }
+        }}
         onPointerOut={() => { onHover(null); document.body.style.cursor = ''; }}
       >
         {ghost ? (
