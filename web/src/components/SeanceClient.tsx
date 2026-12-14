@@ -90,7 +90,7 @@ function readingNote(r: Result) {
     case 'too_new': return `Only ${trades} trade${trades === 1 ? '' : 's'} so far, too few to read. It is matched on launch value and launchpad alone, which is much weaker. Summon it again in a few minutes.`;
     case 'older': return `It is ${age(s.age_hours)} old, but its lookalikes were measured in their first minutes, and its trading has had longer to build up. Treat the score as a rough guide.`;
     case 'dead': return `It is ${age(s.age_hours)} old. Nobody has traded it in the last hour and its value is sunk, which is how we count a token as dead. We did not watch it launch, so we cannot say which kind of death it was.`;
-    case 'outlived': return `It is ${age(s.age_hours)} old and still trading, so it already outlived the 6 hours that kill 93% of launches. The score shows how tokens that launched like it fared, not what comes next.`;
+    case 'outlived': return `It is ${age(s.age_hours)} old and still trading, so it already outlived the 6 hours that kill 92% of launches. The score shows how tokens that launched like it fared, not what comes next.`;
   }
 }
 

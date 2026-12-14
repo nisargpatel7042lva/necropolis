@@ -22,7 +22,8 @@ const read = (f) => {
   return fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 };
 
-const births = read('births.ndjson');
+import { launchesOnly } from './launches.mjs';
+const births = launchesOnly(read('births.ndjson'));
 const checks = read('checks.ndjson');
 const tokens = new Map(read('tokens.ndjson').map((t) => [t.token, t]));
 

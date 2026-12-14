@@ -21,7 +21,7 @@ export async function graveAction(base: string, mint: string): Promise<Action> {
     const lines = [
       s.buried ? `Already buried: we watched it die (${CAUSE_LABEL[s.buried.cause].toLowerCase()} within ${s.buried.died_by}).` : '',
       !s.buried && s.reading === 'dead' ? 'Dead by our own measure: no trades in the last hour and its value is sunk.' : '',
-      !s.buried && s.reading === 'outlived' ? 'It has already outlived the first 6 hours, when 93% of launches die.' : '',
+      !s.buried && s.reading === 'outlived' ? 'It has already outlived the first 6 hours, when 92% of launches die.' : '',
       pct == null
         ? 'Not enough ghosts yet to judge this one.'
         : `Of the ${s.sample.k} tokens in our graveyard most like ${s.subject.symbol}, ${s.sample.dead} died within 6 hours.`,

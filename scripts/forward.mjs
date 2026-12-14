@@ -44,7 +44,8 @@ function knn(dist, a, known) {
 }
 
 const [mode, arg] = process.argv.slice(2);
-const births = read('births.ndjson');
+import { launchesOnly } from './launches.mjs';
+const births = launchesOnly(read('births.ndjson'));
 const checks1h = new Map(read('checks.ndjson').filter((c) => c.label === '1h').map((c) => [c.pool, c]));
 
 if (mode === 'predict') {

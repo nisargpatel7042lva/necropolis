@@ -10,7 +10,7 @@
 
 ## The problem
 
-Tens of thousands of tokens launch on Solana every day. We watched 36,000 of them from birth, and **93% were dead within six hours**. Someone looking at a token that is minutes old has nothing to judge it by: no history, no holder data yet, no score from any tool.
+Tens of thousands of tokens launch on Solana every day. We watched 64,000 of them from birth, and **92% were dead within six hours**. Someone looking at a token that is minutes old has nothing to judge it by: no history, no holder data yet, no score from any tool.
 
 Necropolis records every new Solana pool at birth, checks on it again and again, and buries the ones that die. That record answers one question for any token: **what happened to the tokens that looked like this one at birth?**
 
@@ -125,8 +125,8 @@ We backtested it walk-forward on our own crawl: each token was scored at its bir
 
 | Horizon | Tokens scored | Died | AUC, launch numbers only | **AUC, Séance+ (live)** | Safest 10% survived | Riskiest 10% survived |
 |---|---|---|---|---|---|---|
-| 6 hours | 23,395 | 93.0% | 0.58 | **0.77** | 28.2% | 2.4% |
-| 24 hours | 7,854 | 92.1% | 0.54 | **0.78** | 32.6% | 2.3% |
+| 6 hours | 55,728 | 91.9% | 0.53 | **0.77** | 32.1% | 2.2% |
+| 24 hours | 46,380 | 93.3% | 0.49 | **0.79** | 29.8% | 2.0% |
 
 Launch numbers alone barely beat a coin flip, because almost every launch looks the same at birth. How the first trades went is a real signal. It is a filter, not an oracle: it reliably marks the launches that are almost certainly dead, and points to the few worth a look.
 
@@ -136,7 +136,7 @@ Every séance shows its limits next to the number, not in a footnote:
 
 - **Range.** The score again with 15 and 50 lookalikes. Matching is stable: widening the neighbourhood by 10% moves the score by about 1 point (5 at worst in 1 of 10 tokens).
 - **Match.** How alike the 25 really are, from the distance to the 25th against the usual spread: close, fair or loose.
-- **Track record.** What happened in the backtest to past launches that scored in the same band, for example "of 3,043 launches scored 90–96%, 93% died".
+- **Track record.** What happened in the backtest to past launches that scored in the same band, for example "of 7,714 launches scored 90–96%, 93% died".
 - **How the token was read.** Our lookalikes were recorded about a minute after launch, so the séance says how fair the comparison is:
 
 | Reading | When | What the séance does |
@@ -172,7 +172,7 @@ All market data comes from the Coingecko API's Solana onchain endpoints, using t
 
 **Attribution:** every block of Coingecko data on the site carries a "Powered by Coingecko API" link, placed next to the data as the [attribution guide](https://brand.coingecko.com/resources/attribution-guide) asks. The chart carries GeckoTerminal's own credit.
 
-From the crawl so far (4–9 Dec 2026): **36,500+** pool launches watched, **34,000+** buried.
+From the crawl (4–12 Dec 2026): **64,000+** launches watched, **60,000** buried. Only first pools of new tokens count: established tokens that get a fresh pool, and a token's second pool after it moves from its launchpad to a DEX, are left out.
 
 ## How Solana is used
 

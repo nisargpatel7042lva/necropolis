@@ -20,7 +20,8 @@ const K = 25;
 const MIN_TRAIN = 500; // don't score until the graveyard has this many known fates
 
 const read = (f) => fs.readFileSync(path.join(DATA, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-const births = read('births.ndjson');
+import { launchesOnly } from './launches.mjs';
+const births = launchesOnly(read('births.ndjson'));
 const checks = read('checks.ndjson');
 
 const byPool = new Map(births.map((b) => [b.pool, { birth: b, checks: {} }]));

@@ -10,7 +10,7 @@ import type { Cause, Corpse, Living, Necropolis, Survival } from './types';
 // Ghost score (Séance+): k-nearest neighbours over tokens whose fate we have seen.
 // Features: launchpad, value (log), first-hour volume (log), traders (log),
 // share of trades that were sells, and creator holding % when both sides have it.
-// Backtested walk-forward on our own crawl: AUC 0.77 at 6h, against 0.56 for
+// Backtested walk-forward on our own crawl: AUC 0.77 at 6h, against 0.53 for
 // value + launchpad alone (docs/backtest.md). The weights below are the ones
 // that backtest used; change them only with a new backtest.
 
