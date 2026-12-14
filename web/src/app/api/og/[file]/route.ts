@@ -17,7 +17,7 @@ export async function GET(_req: Request, ctx: RouteContext<'/api/og/[file]'>) {
       pct: s.ghost_score == null ? null : Math.round(s.ghost_score * 100),
       dead: s.sample.dead,
       k: s.sample.k,
-      buried: s.buried ? `${CAUSE_LABEL[s.buried.cause]} within ${s.buried.died_by}` : null,
+      buried: s.buried ? `${CAUSE_LABEL[s.buried.cause]} within ${s.buried.died_by}` : s.reading === 'dead' ? 'No trades, value sunk' : null,
       outlived: !s.buried && s.reading === 'outlived',
     };
     return card(opts);

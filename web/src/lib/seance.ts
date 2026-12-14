@@ -21,6 +21,7 @@ interface PoolAttr {
   fdv_usd: string | null;
   reserve_in_usd: string | null;
   volume_usd: { h1: string; h24: string };
+  price_change_percentage?: { h24?: string | number | null };
   transactions: {
     h1: { buys: number; sells: number };
     h24: { buys: number; sells: number; buyers?: number; sellers?: number; unique_traders?: number };
@@ -86,7 +87,7 @@ export interface SeanceResult {
   subject: {
     mint: string; name: string; symbol: string; image: string | null; dex: string; pool: string;
     created_at: string; age_hours: number; fdv_usd: number | null; reserve_usd: number | null;
-    vol_h1: number | null; vol_h24: number | null; buys_h24: number; sells_h24: number; traders_h24: number | null;
+    vol_h1: number | null; vol_h24: number | null; price_change_h24: number | null; buys_h24: number; sells_h24: number; traders_h24: number | null;
     mint_authority: string | null; freeze_authority: string | null; dev_pct: number | null;
     holders: number | null; top10_pct: number | null; gt_score: number | null;
     // Set only for tokens listed on coingecko.com; most new launches are not.
@@ -98,8 +99,10 @@ export interface SeanceResult {
   // fresh     under 15 minutes old: its live numbers are close to how lookalikes were measured;
   // too_new   fewer than 5 trades: matched on launch value and launchpad only;
   // older     live numbers against lookalikes' first minutes: a rough guide;
-  // outlived  over 6 hours old: it has already outlived the window the score is about.
-  reading: 'recorded' | 'fresh' | 'too_new' | 'older' | 'outlived';
+  // outlived  over 6 hours old and still trading: it has already outlived the window the score is about;
+  // dead      over 6 hours old and already dead by the backtest's own rule: no volume in the last hour
+  //           and its value sunk (under $1k of liquidity, or back at its launch value).
+  reading: 'recorded' | 'fresh' | 'too_new' | 'older' | 'outlived' | 'dead';
   // What the token was compared on.
   matched_on: { fdv: number | null; dex: string; vol_h1: number | null; traders: number | null; sell_share: number | null; dev_pct: number | null };
   // Set when the token is already in our graveyard.
@@ -153,7 +156,7 @@ export async function runSeance(mint: string): Promise<SeanceResult> {
   const subject: SeanceResult['subject'] = !top ? {
     mint, name: record!.name, symbol: record!.symbol, image: record!.image, dex: record!.dex, pool: record!.pool,
     created_at: record!.born, age_hours: (Date.now() - Date.parse(record!.born)) / 3600e3,
-    fdv_usd: null, reserve_usd: null, vol_h1: null, vol_h24: null, buys_h24: 0, sells_h24: 0, traders_h24: null,
+    fdv_usd: null, reserve_usd: null, vol_h1: null, vol_h24: null, price_change_h24: null, buys_h24: 0, sells_h24: 0, traders_h24: null,
     mint_authority: ia?.mint_authority ?? null, freeze_authority: ia?.freeze_authority ?? null,
     dev_pct: num(ia?.developer_holding_percentage) ?? record!.dev_pct, holders: ia?.holders?.count ?? record!.holders,
     top10_pct: num(ia?.holders?.distribution_percentage?.top_10) ?? record!.top10_pct, gt_score: ia?.gt_score ?? null,
@@ -178,6 +181,7 @@ function subjectFrom(mint: string, top: PoolRes['data'][number], ia: InfoRes['da
     reserve_usd: num(a.reserve_in_usd),
     vol_h1: num(a.volume_usd?.h1),
     vol_h24: num(a.volume_usd?.h24),
+    price_change_h24: num(a.price_change_percentage?.h24),
     buys_h24: a.transactions?.h24?.buys ?? 0,
     sells_h24: a.transactions?.h24?.sells ?? 0,
     traders_h24: a.transactions?.h24?.unique_traders
@@ -190,6 +194,16 @@ function subjectFrom(mint: string, top: PoolRes['data'][number], ia: InfoRes['da
     gt_score: ia?.gt_score ?? null,
     coingecko_id: ia?.coingecko_coin_id ?? null,
   };
+}
+
+// The backtest's death rule (scripts/build-data.mjs isDead) applied to a token we did not record
+// at birth: nobody traded it in the last hour, and it is sunk. Without launch numbers, "back at
+// its launch value" is read from the 24h price change, which for a token under a day old is
+// measured from launch.
+function isDeadNow(s: SeanceResult['subject']): boolean {
+  const quiet = (s.vol_h1 ?? 0) < 10;
+  const sunk = (s.reserve_usd ?? 0) < 1000 || (s.age_hours < 24 && s.price_change_h24 != null && s.price_change_h24 <= 10);
+  return quiet && sunk;
 }
 
 function seance(
@@ -215,7 +229,8 @@ function seance(
   const reading: SeanceResult['reading'] = record ? 'recorded'
     : trades < 5 ? 'too_new'
     : subject.age_hours <= 0.25 ? 'fresh'
-    : subject.age_hours <= 6 ? 'older' : 'outlived';
+    : subject.age_hours <= 6 ? 'older'
+    : isDeadNow(subject) ? 'dead' : 'outlived';
   const matched_on: SeanceResult['matched_on'] = record
     ? { fdv: record.birth_fdv, dex: record.dex, vol_h1: record.birth_vol_h1 ?? null, traders: record.birth_traders ?? null, sell_share: share(record.birth_buys, record.birth_sells), dev_pct: record.dev_pct ?? subject.dev_pct }
     : { fdv: subject.fdv_usd, dex: subject.dex, vol_h1: subject.vol_h1, traders: subject.traders_h24, sell_share: share(subject.buys_h24, subject.sells_h24), dev_pct: subject.dev_pct };
