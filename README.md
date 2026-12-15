@@ -2,7 +2,7 @@
 
 **A graveyard of every Solana token we watched die, and a séance that tells you whether a new one will join them.**
 
-**Live:** https://solana-necropolis.vercel.app · **Demo video:** _link to be added_ · **Track:** Long Tail, Analytics, Data & Media (Coingecko API × Superteam, Dec 2026)
+**Live:** https://solana-necropolis.vercel.app · **Demo video:** [2:38 on X](https://x.com/NisargPatel5563/status/2131721388604240380) · **Track:** Long Tail, Analytics, Data & Media (Coingecko API × Superteam, Dec 2026)
 
 ![Landing page](docs/screenshots/landing.png)
 
