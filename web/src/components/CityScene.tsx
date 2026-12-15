@@ -1,8 +1,8 @@
 'use client';
 
 import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
-import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Billboard, OrbitControls, Sparkles, Stars, Text, useTexture } from '@react-three/drei';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import { AdaptiveDpr, Billboard, OrbitControls, Sparkles, Stars, Text, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CAUSE_COLOR, dexName, type Cause } from '@/lib/types';
@@ -21,6 +21,29 @@ const PLINTH_H = 0.12;
 // Phones and tablets get a lighter scene: no shadows, fewer trees, one mist layer.
 const isLite = () => typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse), (max-width: 640px)').matches
   || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
+
+// The stones, fences and trees never move, so their shadows are drawn once and kept, not redrawn
+// every frame (that was the biggest cost on a laptop GPU). Anything that changes the shadow casters
+// (graves appearing, a filter toggled) asks for a short re-bake.
+let bakeUntil = 0;
+const bakeShadows = () => { bakeUntil = performance.now() + 1500; };
+// True while the visitor is dragging or pinching: hover picking is skipped so the drag stays smooth.
+let steering = false;
+// Hover picking against thousands of stones is the costly part of a mouse move, so the result is
+// reused for ~45 ms. A press, release or click always picks afresh, so a tap opens the right grave.
+const PICK_MS = 45;
+const picks = new WeakMap<THREE.InstancedMesh, { t: number; v: number; hits: THREE.Intersection[] }>();
+const freshPick = { v: 0 };
+if (typeof window !== 'undefined') {
+  for (const type of ['pointerdown', 'pointerup', 'click']) window.addEventListener(type, () => { freshPick.v++; }, true);
+}
+
+function ShadowBake({ hidden }: { hidden: Set<Cause> }) {
+  const gl = useThree((st) => st.gl);
+  useEffect(() => { bakeShadows(); }, [hidden]);
+  useFrame(() => { gl.shadowMap.autoUpdate = performance.now() < bakeUntil; });
+  return null;
+}
 
 // Deterministic pseudo-random numbers so the scenery doesn't reshuffle on every render.
 function rng(seed: number) {
@@ -120,6 +143,7 @@ function CauseGraves({ cause, graves, tex, visible, lite, onPick, onHover }: {
       r.current.instanceMatrix.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
+    bakeShadows();
   }, [graves]);
 
   useFrame(({ clock }) => {
@@ -136,6 +160,16 @@ function CauseGraves({ cause, graves, tex, visible, lite, onPick, onHover }: {
         args={[stoneGeo, undefined, n]}
         castShadow={!ghost && !lite}
         receiveShadow={!lite}
+        raycast={function raycastStones(this: THREE.InstancedMesh, rc: THREE.Raycaster, hits: THREE.Intersection[]) {
+          if (steering) return;
+          const now = performance.now();
+          const prev = picks.get(this);
+          if (prev && now - prev.t < PICK_MS && prev.v === freshPick.v) { hits.push(...prev.hits); return; }
+          const found: THREE.Intersection[] = [];
+          THREE.InstancedMesh.prototype.raycast.call(this, rc, found);
+          picks.set(this, { t: now, hits: found, v: freshPick.v });
+          hits.push(...found);
+        }}
         // A finger dragging or pinching is moving the camera, not pointing at a stone: only a
         // tap opens a grave (a finger wobbles more than a mouse, so allow more travel), and
         // touch never counts as hovering.
@@ -250,6 +284,7 @@ function Surroundings({ city, span, lite, onGround }: { city: City; span: number
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
+    bakeShadows();
   }, [placements]);
 
   return (
@@ -303,6 +338,7 @@ function Plots({ districts, lite, onDistrict }: { districts: District[]; lite: b
     fence.forEach((p, k) => { m.makeTranslation(p.x, 0.45, p.z); mesh.setMatrixAt(k, m); });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
+    bakeShadows();
   }, [fence]);
 
   return (
@@ -567,7 +603,7 @@ function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHov
   const interrupted = useRef(false);
   const span = useMemo(() => Math.max(30, ...city.districts.map((d) => Math.hypot(d.x, d.z) + d.radius)), [city]);
   return (
-    <Canvas shadows={!lite} camera={{ position: [span * 1.6, span * 1.3, span * 1.6], fov: lite ? 55 : 45, far: 1200 }} dpr={lite ? [1, 1.5] : [1, 2]}
+    <Canvas shadows={!lite} camera={{ position: [span * 1.6, span * 1.3, span * 1.6], fov: lite ? 55 : 45, far: 1200 }} dpr={lite ? [1, 1.5] : [1, 1.75]} performance={{ min: 0.55, debounce: 250 }}
       onCreated={({ gl }) => gl.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); onFail?.(); }, { once: true })}>
       <color attach="background" args={['#101c22']} />
       <fog attach="fog" args={['#13222a', 35, lite ? 160 : 210]} />
@@ -589,10 +625,17 @@ function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHov
       <Marker grave={selected} strong />
       {hovered && hovered !== selected && <Marker grave={hovered} strong={false} />}
       <Souls districts={city.districts} />
+      {!lite && <ShadowBake hidden={hidden} />}
+      {/* Drops the resolution while the camera moves and restores it the moment it stops. */}
+      <AdaptiveDpr />
       {/* Zoom heads where the cursor points; panning slides along the ground, not the screen. */}
       <OrbitControls
         makeDefault
         enableDamping
+        dampingFactor={0.12}
+        rotateSpeed={0.9}
+        zoomSpeed={1.15}
+        regress
         zoomToCursor
         screenSpacePanning={false}
         panSpeed={1.4}
@@ -601,7 +644,9 @@ function CityScene({ city, hidden, selected, hovered, focus, zoom, onPick, onHov
         maxDistance={180}
         autoRotate
         autoRotateSpeed={0.25}
+        onEnd={() => { steering = false; }}
         onStart={(e) => {
+          steering = true;
           interrupted.current = true;
           const c = (e as unknown as { target?: OrbitControlsImpl } | undefined)?.target;
           if (c) c.autoRotate = false;
